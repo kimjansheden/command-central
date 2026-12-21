@@ -26,6 +26,43 @@ The web dashboard refreshes every 30 seconds while the page is visible. **Uppdat
 
 The optional messaging integration needs an installed and trusted Claude Channel Bridge in the receiving apps. Configure `bridgeRoot` and `auditScript` to enable sending. Creating Claude or Codex chats needs the matching Desktop app and launcher skills under `skillsRoot`; Gemini needs its authenticated CLI. Browsing and organizing chats use the server directly. The bridge, outgoing-message checker and Desktop launchers are separate installations; configure their optional paths only when compatible implementations are installed. The example configuration enables source browsing and organization. Gemini discovery is disabled in the example; set `geminiHomes` to the intended `.gemini` directories to enable it.
 
+## Local thread usage
+
+The desktop and local web dashboard show estimated totals below each matching conversation. Open the conversation and expand the total to separate the thread's own usage from individual subagents. Credits and standard API-equivalent USD cover the recorded lifetime. The weekly percentage estimates the fraction of a full provider allowance consumed in the active seven-day window. It uses the account reading at the displayed time and the thread's share of local credit weights (Codex) or tokens (Claude). Remote activity and missing sessions can affect this estimate. A dash means unavailable. A reserve price marks a model without its own credit rate.
+
+To connect a local collector, set `CODEX_USAGE_OUTPUT` or `CLAUDE_USAGE_OUTPUT` to an absolute directory before starting the server. Each collector writes a separate `thread-usage.json` there. No provider credentials are needed by the dashboard. The report is optional. Only metrics for matching chats and their descendants enter the local browser snapshot. The phone relay and CLI do not receive the report.
+
+Example input with synthetic values and Unix timestamps in seconds:
+
+```json
+{
+  "version": 1,
+  "provider": "codex",
+  "asOf": 1900000100,
+  "window": { "reset": 1900400000, "observed": 1900000000, "used": 25 },
+  "threads": [
+    {
+      "id": "example",
+      "parent": null,
+      "tokens": 1200,
+      "credits": 1,
+      "usd": 0.03,
+      "weight": 1
+    },
+    {
+      "id": "worker",
+      "parent": "example",
+      "tokens": 600,
+      "credits": 0.5,
+      "usd": 0.02,
+      "weight": 0.5
+    }
+  ]
+}
+```
+
+Use one row per native session ID, excluding descendants. For Claude Desktop use the underlying CLI session ID. Supply exclusive weights for **all** local threads from the reset minus seven days through the observation, including threads outside the displayed list. Use `null` for unknown USD, weight or window, omit credits for Claude and set `fallback` to true for a reserve price. The server stops displaying percentages when the window expires. Keep reports outside the repository and replace them atomically.
+
 ## Configuration and data
 
 Machine paths, source directories and integration locations are supplied through the private JSON selected with `--config`. The agent CLI also accepts `COMMAND_CENTRAL_CONFIG` as the configuration file path. `config.example.json` uses invented paths; set the values for the host running the server.

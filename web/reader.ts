@@ -1,3 +1,4 @@
+import { renderThreadUsage } from './threadUsage';
 import type {
   Chat,
   ConversationItem,
@@ -412,6 +413,7 @@ export function renderReader(view: BrowserView): void {
   const dialog = control<HTMLDialogElement>('#reader');
   if (!dialog.open) return;
   const chat = view.snapshot?.chats.find((item) => item.key === reader.chatKey);
+  renderThreadUsage(chat);
   setText(control('#reader-title'), chat?.title ?? 'Chatten saknas');
   setText(
     control('#reader-source'),

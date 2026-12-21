@@ -1,3 +1,4 @@
+import { usageSummary } from './threadUsage';
 import type { Chat, Group, Snapshot, View } from '../types';
 import { control, text } from './dom';
 import { renderOpenButton } from './openChat';
@@ -273,6 +274,7 @@ function chatRow(view: BrowserView, chat: Chat): HTMLTableRowElement {
   );
   project.className = 'chat-project';
   title.append(project);
+  title.append(...usageSummary(chat));
   title.append(...searchPreview(view, chat.key));
   const family = view.snapshot?.groups.find((group) =>
     group.chatKeys.includes(chat.key),

@@ -16,7 +16,7 @@
     "format:check": "prettier --check .",
     "test": "vitest run && node --test tests/dependency-boundary.test.mjs tests/gemini-adapter.e2e.mjs tests/data-directory.test.mjs tests/assigned-work-items.test.mjs tests/order-message.test.mjs",
     "test:panel": "claude plugin test .",
-    "test:web": "npm run build:web && node --test tests/web.e2e.mjs tests/copy-chat.e2e.mjs tests/family-controls.e2e.mjs tests/family-selection.e2e.mjs tests/tags.e2e.mjs tests/creation-controls.e2e.mjs tests/panel-toggle.e2e.mjs tests/column-resize.e2e.mjs tests/reader.e2e.mjs tests/status-filter.e2e.mjs tests/search.e2e.mjs tests/rename.e2e.mjs tests/phone-access.e2e.mjs tests/orders.e2e.mjs tests/order-handoff.e2e.mjs",
+    "test:web": "npm run build:web && node --test tests/web.e2e.mjs tests/copy-chat.e2e.mjs tests/family-controls.e2e.mjs tests/family-selection.e2e.mjs tests/tags.e2e.mjs tests/creation-controls.e2e.mjs tests/panel-toggle.e2e.mjs tests/column-resize.e2e.mjs tests/reader.e2e.mjs tests/thread-usage.e2e.mjs tests/status-filter.e2e.mjs tests/search.e2e.mjs tests/rename.e2e.mjs tests/phone-access.e2e.mjs tests/orders.e2e.mjs tests/order-handoff.e2e.mjs",
     "test:orders:live": "node tests/order-classifier.live.mjs",
     "test:desktop": "node --test tests/desktop.e2e.mjs",
     "orders:import": "node scripts/import-orders.mjs",

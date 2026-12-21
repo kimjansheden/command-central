@@ -1,4 +1,22 @@
+export type UsagePart = {
+  id: string;
+  depth: number;
+  tokens: number;
+  credits: number | null;
+  usd: number | null;
+  weekly: number | null;
+};
+
+export type ThreadUsage = {
+  asOf: number;
+  reset: number | null;
+  observed: number | null;
+  fallback: boolean;
+  parts: UsagePart[];
+};
+
 export type Chat = {
+  usage?: ThreadUsage;
   key: string;
   source: 'codex' | 'claude' | 'gemini';
   nativeId: string;

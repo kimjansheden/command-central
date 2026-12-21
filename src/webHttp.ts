@@ -13,6 +13,7 @@ import {
 } from './httpBasics';
 import { serveRemoteManagement, type RemoteAccessState } from './remoteHttp';
 import { MAX_UPLOAD_BODY_BYTES, type StoredAttachment } from './attachments';
+import { withThreadUsage } from './threadUsage';
 
 export type WebContext = {
   operatorOrders: OperatorOrders;
@@ -64,7 +65,11 @@ export async function serveCentralHttp(
         buildId: context.buildId,
       });
     if (request.method === 'GET' && url.pathname === '/api/snapshot')
-      return json(response, 200, await context.execute({ action: 'snapshot' }));
+      return json(
+        response,
+        200,
+        await withThreadUsage(await context.execute({ action: 'snapshot' })),
+      );
     if (
       await serveRemoteManagement(
         request,
