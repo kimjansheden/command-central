@@ -1,0 +1,377 @@
+import { access, readFile } from 'node:fs/promises';
+import path from 'node:path';
+import type {
+  CentralConfig,
+  CentralRequest,
+  CentralGroup,
+  CentralStateRequest,
+} from './config';
+import type { Chat } from '../types';
+import { centralSnapshot, relatedChatGroups, centralChatLink } from './model';
+import { readProviderCatalog, validateProviderChoice } from './providerCatalog';
+import { readProviderSkills } from './providerSkills';
+import {
+  readFamilies,
+  changeFamilies,
+  readFamilyPreferences,
+} from './families';
+import { orderFamilies } from './familyOrder';
+import {
+  readFamilyHistory,
+  UNKNOWN_ORIGIN,
+  type FamilyOrigin,
+} from './familyHistory';
+import { readTags, changeTags } from './tags';
+import { createProviderChat, readCreatedChats, runGemini } from './launchers';
+import { readGeminiHistory, geminiSession } from './geminiHistory';
+import { scheduleSearchIndex, searchChats } from './chatSearch';
+import { assignedWorkItems } from './assignedWorkItems';
+import { orderAction } from './orderActions';
+import { renameChats } from './renameChats';
+import {
+  manageChats,
+  readLifecyclePreferences,
+  readLifecycleProgress,
+} from './chatLifecycle';
+import {
+  centralSources,
+  claudeMailboxTarget,
+  readCentralConversation,
+  readCentralSources,
+} from './sources';
+import {
+  readCentralReceipts,
+  ReceiptSchema,
+  withCentralLock,
+  writeCentralJson,
+  type CentralReceipt,
+} from './storage';
+import { attachmentFiles, withAttachments } from './attachments';
+import { readImageFile } from './imageFile';
+import {
+  auditCentralMessage,
+  deliverCentralMessage,
+  openCentralLink,
+  refreshCentralReceipts,
+} from './transport';
+
+/** Persists send intent before transport so a retried request id can never send twice. */
+async function sendCentralRequest(
+  config: CentralConfig,
+  request: Extract<CentralRequest, { action: 'send' }>,
+  targets: Map<string, string>,
+  issueOperatorOrder?: FamilyOrigin['issueOperatorOrder'],
+) {
+  const file = `receipt-${request.requestId}.json`;
+  try {
+    return ReceiptSchema.parse(
+      JSON.parse(await readFile(path.join(config.dataDir, file), 'utf8')),
+    );
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
+  // The audit covers the operator's own text; the attachment list is generated here.
+  if (request.message) await auditCentralMessage(config, request.message);
+  const message = withAttachments(
+    request.message,
+    await attachmentFiles(config.dataDir, request.attachments ?? []),
+  );
+  const receipt: CentralReceipt = {
+    requestId: request.requestId,
+    createdAtMs: Date.now(),
+    results: [...new Set(request.chatKeys)].map((key) => ({
+      key,
+      status: 'sending',
+    })),
+  };
+  await writeCentralJson(config, file, receipt);
+  for (const item of receipt.results) {
+    const target = targets.get(item.key);
+    if (!target) item.status = 'blocked';
+    else {
+      try {
+        Object.assign(
+          item,
+          await sendToTarget(
+            config,
+            target,
+            message,
+            item.key,
+            issueOperatorOrder,
+          ),
+        );
+      } catch {
+        item.status = 'indeterminate';
+      }
+    }
+    await writeCentralJson(config, file, receipt);
+  }
+  return receipt;
+}
+
+/** Gemini sessions resume through their CLI; native app sessions retain the existing signed bridge. */
+async function sendToTarget(
+  config: CentralConfig,
+  target: string,
+  message: string,
+  chatKey: string,
+  issueOperatorOrder?: FamilyOrigin['issueOperatorOrder'],
+) {
+  if (!target.startsWith('gemini:'))
+    return deliverCentralMessage(
+      config,
+      target,
+      message,
+      chatKey.startsWith('claude:')
+        ? chatKey.slice('claude:'.length)
+        : undefined,
+      undefined,
+      issueOperatorOrder?.(target, message),
+    );
+  const record = (await readCreatedChats(config)).find(
+    (record) => record.chat?.key === target,
+  );
+  const session = await geminiSession(config, target.slice(7)).catch(
+    () => null,
+  );
+  const folder = session?.folder || record?.folder;
+  if (!folder) return { status: 'blocked' as const };
+  await runGemini(config, folder, target.slice(7), message, true, undefined, {
+    ...record,
+    ...(session ? { home: session.home } : {}),
+  });
+  return { status: 'delivered' as const };
+}
+
+/** Creation and its initial family assignment share the dispatch lock; replay never restores a later moved membership. */
+async function createChatInFamily(
+  config: CentralConfig,
+  request: Extract<CentralRequest, { action: 'create-chat' }>,
+  groups: CentralGroup[],
+  origin: FamilyOrigin,
+) {
+  const resolved = await validateProviderChoice(config, request);
+  if (
+    request.familyId &&
+    !groups.some((group) => group.id === request.familyId)
+  )
+    throw new Error('Family not found');
+  const created = await createProviderChat(config, resolved);
+  if (created.chat && created.familyId && !created.reused)
+    await changeFamilies(
+      config,
+      {
+        action: 'move-chats',
+        groupId: created.familyId,
+        chatKeys: [created.chat.key],
+      },
+      { ...origin, trigger: 'provider-create' },
+    );
+  return created;
+}
+
+/** Resolves only current selected native addresses before a send; missing addresses become blocked receipts. */
+async function resolveTargets(
+  sources: ReturnType<typeof centralSources>,
+  chats: Chat[],
+  selected: string[],
+) {
+  const targets = new Map<string, string>();
+  for (const chat of chats.filter((item) => selected.includes(item.key))) {
+    const target =
+      chat.source === 'gemini'
+        ? chat.key
+        : chat.source === 'codex'
+          ? chat.nativeId
+          : await claudeMailboxTarget(sources, chat.nativeId);
+    if (target) targets.set(chat.key, target);
+  }
+  return targets;
+}
+
+/** Reads provider stores and resolves native relationship families before any action selects a target. */
+async function readCentralState(config: CentralConfig) {
+  const sources = centralSources(config);
+  const results = await readCentralSources(
+    [sources.codex, sources.claude],
+    config,
+  );
+  const snapshot = centralSnapshot(results, [], Date.now());
+  const gemini = await readGeminiHistory(config);
+  snapshot.chats.push(...gemini.chats);
+  const created = await readCreatedChats(config);
+  const known = new Set(snapshot.chats.map((chat) => chat.key));
+  const lifecycle = await readLifecyclePreferences(config);
+  snapshot.chats.push(
+    ...created.flatMap((record) =>
+      record.chat &&
+      !known.has(record.chat.key) &&
+      !lifecycle.deleteRequested.includes(record.chat.key)
+        ? [record.chat]
+        : [],
+    ),
+  );
+  if (
+    config.geminiCommand ||
+    config.geminiHomes?.length ||
+    created.some((record) => record.chat?.source === 'gemini')
+  )
+    snapshot.sources.push({
+      source: 'gemini',
+      ok: gemini.ok,
+      readAtMs: gemini.ok ? Date.now() : null,
+    });
+  const discovered = relatedChatGroups(
+    [
+      ...config.relations,
+      ...results.flatMap((result) =>
+        result.ok ? (result.relations ?? []) : [],
+      ),
+    ],
+    new Set(snapshot.chats.map((chat) => chat.key)),
+  ).map((group) => ({
+    ...group,
+    name: `Familj: ${snapshot.chats.find((chat) => group.chatKeys.includes(chat.key))?.title ?? 'Relaterade chattar'}`.slice(
+      0,
+      80,
+    ),
+  }));
+  snapshot.groups = await readFamilies(config, discovered);
+  scheduleSearchIndex(
+    config,
+    snapshot.chats,
+    (key, cursor) => readCentralConversation(config, key, cursor),
+    snapshot.sources
+      .filter((source) => !source.ok)
+      .map((source) => source.source),
+  );
+  return { sources, snapshot };
+}
+
+/** Persists new delivery receipts so an expired native receipt cannot downgrade a confirmed outcome. */
+async function readConfirmedReceipts(config: CentralConfig) {
+  const saved = await readCentralReceipts(config);
+  const receipts = await refreshCentralReceipts(config, saved);
+  for (const receipt of receipts) {
+    if (
+      JSON.stringify(receipt) ===
+      JSON.stringify(saved.find((old) => old.requestId === receipt.requestId))
+    )
+      continue;
+    await writeCentralJson(
+      config,
+      `receipt-${receipt.requestId}.json`,
+      receipt,
+    );
+  }
+  return receipts;
+}
+
+/** One request reads live ids again before an outward action; only explicit send/open actions act on apps. */
+async function dispatchUnlocked(
+  config: CentralConfig,
+  request: CentralStateRequest,
+  origin: FamilyOrigin,
+) {
+  if (
+    request.action === 'create-tag' ||
+    request.action === 'tag-chats' ||
+    request.action === 'set-tag-color'
+  )
+    return changeTags(config, request);
+  if (request.action === 'set-family-selection') {
+    // Selection edits require an initialized partition and never rescan provider histories.
+    await access(path.join(config.dataDir, 'families.json'));
+    return changeFamilies(config, request, origin);
+  }
+  const { sources, snapshot } = await readCentralState(config);
+  if (request.action === 'manage-chats')
+    return manageChats(config, request, snapshot.chats);
+  if (request.action === 'rename-chats')
+    return renameChats(config, request, snapshot.chats);
+  if (request.action === 'create-chat')
+    return createChatInFamily(config, request, snapshot.groups, origin);
+  if (request.action === 'snapshot') {
+    const chats = snapshot.chats.filter((chat) => !chat.archived);
+    const receipts = await readConfirmedReceipts(config);
+    const { tags, chatTags, tagColors } = await readTags(config);
+    const {
+      sort: familySort,
+      layout: dashboardLayout,
+      selections: familySelections,
+    } = await readFamilyPreferences(config);
+    return {
+      ...snapshot,
+      chats,
+      groups: orderFamilies(snapshot.groups, chats, familySort),
+      familySort,
+      dashboardLayout,
+      familySelections,
+      familyHistory: (await readFamilyHistory(config))?.events ?? [],
+      tags,
+      chatTags,
+      tagColors,
+      receipts,
+    };
+  }
+  if (request.action !== 'send') return changeFamilies(config, request, origin);
+  const targets = await resolveTargets(
+    sources,
+    snapshot.chats,
+    request.chatKeys,
+  );
+  return sendCentralRequest(
+    config,
+    request,
+    targets,
+    origin.issueOperatorOrder,
+  );
+}
+
+/** The lock covers source reads, personal group edits and delivery idempotency. */
+export async function dispatchCentral(
+  config: CentralConfig,
+  request: CentralRequest,
+  origin: FamilyOrigin = UNKNOWN_ORIGIN,
+) {
+  if (request.action === 'orders')
+    return orderAction(config, request.command).catch((error: unknown) => ({
+      error:
+        error instanceof Error
+          ? error.message
+          : 'Beställningsåtgärden misslyckades.',
+    }));
+  if (request.action === 'lifecycle-progress')
+    return readLifecycleProgress(config, request.requestId);
+  if (
+    request.action === 'assigned-work-items' ||
+    request.action === 'ado-login'
+  )
+    return assignedWorkItems(config, request);
+  if (request.action === 'open') {
+    const [source, nativeId = ''] = request.chatKey.split(':');
+    const link =
+      source === 'codex' || source === 'claude'
+        ? centralChatLink(source, nativeId)
+        : null;
+    if (!link) throw new Error('Chat link is unavailable');
+    await openCentralLink(link);
+    return { ok: true };
+  }
+  if (request.action === 'search') return searchChats(config, request.query);
+  if (request.action === 'provider-models')
+    return readProviderCatalog(config, request.provider, request.folder);
+  if (request.action === 'provider-skills')
+    return readProviderSkills(config, request.provider);
+  // Reading an image touches no Command Central state, so it needs no lock.
+  if (request.action === 'image') return readImageFile(request.path);
+  // Reading one chat's page touches no Command Central state, so it needs no lock.
+  if (request.action === 'conversation')
+    return readCentralConversation(config, request.chatKey, {
+      ...(request.before ? { before: request.before } : {}),
+      ...(request.after ? { after: request.after } : {}),
+    });
+  return withCentralLock(config, () =>
+    dispatchUnlocked(config, request, origin),
+  );
+}

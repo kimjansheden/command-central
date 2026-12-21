@@ -1,0 +1,62 @@
+{
+  "name": "command-central",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "main": "electron/main.mjs",
+  "description": "Local Command Central web server with a browser dashboard and optional Claude Desktop client.",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.backend.json && tsc --noEmit -p tsconfig.web.json",
+    "build:web": "vite build --config vite.web.config.mts",
+    "web": "npm run build:web && node scripts/web.mjs",
+    "desktop": "node scripts/stage-desktop.mjs && electron dist/desktop-source",
+    "package:desktop": "npm run build:web && node scripts/stage-desktop.mjs && electron-builder --dir --win --x64 --config electron-builder.json",
+    "lint": "eslint .",
+    "format:check": "prettier --check .",
+    "test": "vitest run && node --test tests/dependency-boundary.test.mjs tests/gemini-adapter.e2e.mjs tests/data-directory.test.mjs tests/assigned-work-items.test.mjs tests/order-message.test.mjs",
+    "test:panel": "claude plugin test .",
+    "test:web": "npm run build:web && node --test tests/web.e2e.mjs tests/copy-chat.e2e.mjs tests/family-controls.e2e.mjs tests/family-selection.e2e.mjs tests/tags.e2e.mjs tests/creation-controls.e2e.mjs tests/panel-toggle.e2e.mjs tests/column-resize.e2e.mjs tests/reader.e2e.mjs tests/status-filter.e2e.mjs tests/search.e2e.mjs tests/rename.e2e.mjs tests/phone-access.e2e.mjs tests/orders.e2e.mjs tests/order-handoff.e2e.mjs",
+    "test:orders:live": "node tests/order-classifier.live.mjs",
+    "test:desktop": "node --test tests/desktop.e2e.mjs",
+    "orders:import": "node scripts/import-orders.mjs",
+    "test:maintenance": "node --test tests/restart-server.e2e.mjs",
+    "test:agent": "node --test tests/agent.e2e.mjs",
+    "check": "npm run typecheck && npm run lint && npm run format:check && npm test",
+    "central": "node scripts/command-central.mjs",
+    "test:standalone": "node --test tests/standalone.e2e.mjs",
+    "test:perf": "npm run build:web && node --test --test-concurrency=1 tests/server.perf.mjs tests/client.perf.mjs"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "4.3.2",
+    "@simplewebauthn/server": "14.0.3",
+    "markdown-it": "15.0.3",
+    "qrcode": "1.5.4",
+    "typescript": "6.0.3",
+    "write-file-atomic": "8.0.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.39.5",
+    "@playwright/test": "1.64.1",
+    "@types/node": "24.19.2",
+    "@types/qrcode": "1.5.6",
+    "@types/write-file-atomic": "4.0.3",
+    "electron": "45.1.0",
+    "electron-builder": "26.18.0",
+    "eslint": "9.39.5",
+    "eslint-config-prettier": "10.1.8",
+    "globals": "17.13.0",
+    "prettier": "3.9.10",
+    "typescript-eslint": "8.72.1",
+    "vite": "8.3.6",
+    "vitest": "5.0.5"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "exports": {
+    "./chat-core/*": "./chat-core/*.ts",
+    "./loader": "./scripts/lib/ts-source-loader.mjs"
+  }
+}

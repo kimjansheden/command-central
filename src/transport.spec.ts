@@ -1,0 +1,151 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { ChildProcess } from 'node:child_process';
+import { access, readFile } from 'node:fs/promises';
+import type { CentralConfig } from './config';
+import {
+  auditCentralMessage,
+  deliverCentralMessage,
+  refreshCentralReceipts,
+  openCentralLink,
+} from './transport';
+
+afterEach(() => vi.unstubAllGlobals());
+
+it.each(['spawn', 'error'])(
+  'native navigation settles on launcher %s without waiting for application exit',
+  async (event) => {
+    const child = new ChildProcess();
+    const unref = vi.spyOn(child, 'unref').mockImplementation(() => undefined);
+    const launch = vi.fn(() => child);
+    vi.stubGlobal('process', { ...process, platform: 'win32' });
+    const result = openCentralLink(
+      'codex://threads/10000000-0000-4000-8000-000000000001',
+      launch,
+    );
+    expect(launch).toHaveBeenCalledWith(
+      'rundll32.exe',
+      [
+        'url.dll,FileProtocolHandler',
+        'codex://threads/10000000-0000-4000-8000-000000000001',
+      ],
+      { detached: true, windowsHide: true, stdio: 'ignore' },
+    );
+    if (event === 'spawn') {
+      child.emit('spawn');
+      await result;
+      expect(unref).toHaveBeenCalledOnce();
+    } else {
+      child.emit('error', new Error('Synthetic launcher failure'));
+      await expect(result).rejects.toThrow('Synthetic launcher failure');
+    }
+  },
+);
+
+const config: CentralConfig = {
+  dataDir: '/synthetic',
+  orderRegisterDir: '/synthetic',
+  codexHome: '/synthetic',
+  claudeSessionRoots: ['/synthetic'],
+  claudeTranscriptRoot: '/synthetic',
+  relations: [],
+  bridgeRoot: '/synthetic/bridge',
+  auditScript: '/synthetic/audit.mjs',
+};
+
+it('resolves the immutable recipient role and uses the existing sender contract with argv', async () => {
+  const run = vi
+    .fn()
+    .mockResolvedValueOnce(JSON.stringify({ role: 'Maintainer' }))
+    .mockResolvedValueOnce(
+      JSON.stringify({
+        status: 'delivered',
+        id: 'synthetic-id',
+        unexpected: 'PRIVATE',
+      }),
+    );
+  expect(
+    await deliverCentralMessage(
+      config,
+      'synthetic-session',
+      'Literal $(text) `text`',
+      'local_10000000-0000-4000-8000-000000000001',
+      run,
+    ),
+  ).toEqual({ status: 'delivered', id: 'synthetic-id' });
+  expect(run.mock.calls[1]?.[0]).toEqual(
+    expect.arrayContaining([
+      '--desktop-session',
+      'local_10000000-0000-4000-8000-000000000001',
+      '--to-role',
+      'Maintainer',
+      '--from-role',
+      'Commander-in-Chief',
+      '--message',
+      'Literal $(text) `text`',
+    ]),
+  );
+});
+
+it('refuses sending when the audit configuration is absent', async () => {
+  const run = vi.fn();
+  await expect(
+    auditCentralMessage(
+      { ...config, auditScript: undefined },
+      'Synthetic text',
+      run,
+    ),
+  ).rejects.toThrow('auditScript');
+  expect(run).not.toHaveBeenCalled();
+});
+
+it('recognizes the idle Codex thread send acknowledgement', async () => {
+  const run = vi
+    .fn()
+    .mockResolvedValueOnce(JSON.stringify({ role: 'Assistant' }))
+    .mockResolvedValueOnce(
+      JSON.stringify({ status: 'sent', id: 'synthetic-receipt' }),
+    );
+  await expect(
+    deliverCentralMessage(config, 'synthetic-thread', 'Hello', undefined, run),
+  ).resolves.toEqual({ status: 'accepted', id: 'synthetic-receipt' });
+});
+
+it('advances only pending bridge receipts and preserves delivered outcomes', async () => {
+  const run = vi
+    .fn()
+    .mockResolvedValue(
+      JSON.stringify([{ id: 'pending-id', status: 'delivered' }]),
+    );
+  const receipts = [
+    {
+      requestId: '30000000-0000-4000-8000-000000000001',
+      results: [
+        { key: 'synthetic', status: 'pending' as const, id: 'pending-id' },
+        {
+          key: 'already-delivered',
+          status: 'delivered' as const,
+          id: 'other-id',
+        },
+      ],
+    },
+  ];
+  const result = await refreshCentralReceipts(config, receipts, run);
+  expect(result[0]?.results.map((item) => item.status)).toEqual([
+    'delivered',
+    'delivered',
+  ]);
+});
+
+it('audits the exact body and removes it even when the checker fails', async () => {
+  const message = 'Synthetic draft';
+  const run = vi.fn(async (argv: string[]) => {
+    expect(await readFile(argv[2]!, 'utf8')).toBe(message);
+    throw new Error('synthetic checker failure');
+  });
+  await expect(auditCentralMessage(config, message, run)).rejects.toThrow(
+    'checker failure',
+  );
+  await expect(access(run.mock.calls[0]![0][2]!)).rejects.toMatchObject({
+    code: 'ENOENT',
+  });
+});

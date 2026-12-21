@@ -1,0 +1,12 @@
+{
+  "name": "command-central-local",
+  "description": "Claude Desktop panel for the Command Central server.",
+  "owner": { "name": "Command Central" },
+  "plugins": [
+    {
+      "name": "command-central",
+      "source": "./",
+      "description": "Connect Claude Desktop to the local Command Central web server."
+    }
+  ]
+}

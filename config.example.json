@@ -1,0 +1,15 @@
+{
+  "codexHome": "C:/Example/User/.codex",
+  "claudeSessionRoots": ["C:/Example/Claude/claude-code-sessions"],
+  "claudeTranscriptRoot": "C:/Example/User/.claude/projects",
+  "dataDir": "C:/Example/CommandCentral/data",
+  "orderRegisterDir": "C:/Example/CommandCentral/data",
+  "geminiHomes": [],
+  "relations": [],
+  "semanticSearch": {},
+  "remote": {
+    "enabled": false,
+    "port": 43124,
+    "publicUrl": "https://relay.example/command-central/"
+  }
+}

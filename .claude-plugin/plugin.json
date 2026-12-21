@@ -1,0 +1,27 @@
+{
+  "name": "command-central",
+  "version": "0.3.0",
+  "description": "Optional Claude Desktop client for the local Command Central web server.",
+  "license": "MIT",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "repoRoot": {
+      "type": "string",
+      "title": "Command Central directory",
+      "description": "Absolute path to the Command Central directory with its Node dependencies installed.",
+      "default": ""
+    },
+    "configFile": {
+      "type": "string",
+      "title": "Command Central configuration",
+      "description": "Absolute path to the machine-local source and transport configuration JSON.",
+      "default": ""
+    },
+    "node": {
+      "type": "string",
+      "title": "Node executable",
+      "description": "Node 24 or newer, preferably an absolute executable path.",
+      "default": "node"
+    }
+  }
+}

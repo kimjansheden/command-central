@@ -1,0 +1,17 @@
+{
+  "appId": "local.commandcentral.desktop",
+  "productName": "Command Central",
+  "directories": { "output": "dist/desktop", "app": "dist/desktop-source" },
+  "electronVersion": "45.1.0",
+  "files": [
+    "electron/**/*",
+    "assets/images/command-central.png",
+    "assets/images/command-central.ico",
+    "package.json"
+  ],
+  "win": {
+    "icon": "assets/images/command-central.ico",
+    "executableName": "CommandCentral",
+    "target": "dir"
+  }
+}

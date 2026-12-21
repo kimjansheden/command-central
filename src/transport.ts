@@ -1,0 +1,205 @@
+import {
+  execFile,
+  spawn,
+  type ChildProcess,
+  type SpawnOptions,
+} from 'node:child_process';
+import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { z } from 'zod';
+import type { CentralConfig } from './config';
+import type { CentralReceipt } from './storage';
+
+const exec = promisify(execFile);
+const metadataScript = fileURLToPath(
+  new URL('../scripts/lib/central-bridge-metadata.mjs', import.meta.url),
+);
+
+/** Child commands receive argv and stdin without a shell; no command text is constructed. */
+async function centralProcess(argv: string[]): Promise<string> {
+  const executable = argv[0];
+  if (!executable) throw new Error('Missing executable');
+  const result = await exec(executable, argv.slice(1), {
+    windowsHide: true,
+    timeout: 30000,
+    maxBuffer: 1024 * 1024,
+  });
+  return result.stdout;
+}
+
+export async function publishOperatorVerifier(
+  bridgeRoot: string,
+  url: string,
+): Promise<void> {
+  await centralProcess([
+    process.execPath,
+    metadataScript,
+    bridgeRoot,
+    'publish-operator-verifier',
+    url,
+  ]);
+}
+
+/** Audits the exact outgoing body before invoking the existing bridge; failures send nothing. */
+export async function auditCentralMessage(
+  config: CentralConfig,
+  message: string,
+  run = centralProcess,
+): Promise<void> {
+  if (!config.auditScript)
+    throw new Error('Configure auditScript before sending');
+  const temporary = await mkdtemp(
+    path.join(os.tmpdir(), 'command-central-audit-'),
+  );
+  try {
+    const file = path.join(temporary, 'message.txt');
+    await writeFile(file, message, 'utf8');
+    await run([
+      process.execPath,
+      config.auditScript,
+      file,
+      '--audience',
+      'Selected AI chat recipients',
+      '--purpose',
+      'Deliver the operator request to the selected chats',
+    ]);
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+}
+
+const DeliverySchema = z.object({
+  status: z
+    .enum([
+      'delivered',
+      'pending',
+      'accepted',
+      'sent',
+      'undeliverable',
+      'indeterminate',
+    ])
+    .transform((status) => (status === 'sent' ? 'accepted' : status)),
+  id: z.string().optional(),
+});
+
+/** Reuses mailbox_send's wake, signing and receipt contract; caller role guards remain active. */
+export async function deliverCentralMessage(
+  config: CentralConfig,
+  target: string,
+  message: string,
+  desktopSessionId?: string,
+  run = centralProcess,
+  operatorTicket?: string,
+) {
+  if (!config.bridgeRoot)
+    throw new Error('Configure bridgeRoot before sending');
+  const { role } = z
+    .object({ role: z.string() })
+    .parse(
+      JSON.parse(
+        await run([
+          process.execPath,
+          metadataScript,
+          config.bridgeRoot,
+          'role',
+          target,
+        ]),
+      ),
+    );
+  const stdout = await run([
+    process.execPath,
+    path.join(config.bridgeRoot, 'scripts', 'mailbox_send.mjs'),
+    'send',
+    '--to',
+    target,
+    ...(desktopSessionId ? ['--desktop-session', desktopSessionId] : []),
+    ...(operatorTicket ? ['--operator-ticket', operatorTicket] : []),
+    '--from',
+    'command-central.operator',
+    '--from-role',
+    'Commander-in-Chief',
+    '--to-role',
+    role,
+    '--message',
+    message,
+    '--wait-timeout',
+    '2',
+    '--json',
+  ]);
+  return DeliverySchema.parse(JSON.parse(stdout));
+}
+
+/** Confirms OS launcher startup without waiting for the provider application's lifetime. */
+export async function openCentralLink(
+  href: string,
+  launch: (
+    command: string,
+    args: readonly string[],
+    options: SpawnOptions,
+  ) => ChildProcess = spawn,
+): Promise<void> {
+  if (process.platform !== 'win32')
+    throw new Error('Desktop links require Windows');
+  await new Promise<void>((resolve, reject) => {
+    const child = launch(
+      'rundll32.exe',
+      ['url.dll,FileProtocolHandler', href],
+      {
+        detached: true,
+        windowsHide: true,
+        stdio: 'ignore',
+      },
+    );
+    child.once('error', reject);
+    child.once('spawn', () => {
+      child.unref();
+      resolve();
+    });
+  });
+}
+
+/** Checks existing bridge receipts without consuming them or downgrading any terminal result. */
+export async function refreshCentralReceipts(
+  config: CentralConfig,
+  receipts: CentralReceipt[],
+  run = centralProcess,
+): Promise<CentralReceipt[]> {
+  const ids = receipts.flatMap((receipt) =>
+    receipt.results
+      .filter((item) => item.status === 'pending' && item.id)
+      .map((item) => item.id!),
+  );
+  if (!config.bridgeRoot || ids.length === 0) return receipts;
+  try {
+    const rows = z
+      .array(
+        z.object({
+          id: z.string(),
+          status: z.enum(['pending', 'delivered', 'undeliverable']),
+        }),
+      )
+      .parse(
+        JSON.parse(
+          await run([
+            process.execPath,
+            metadataScript,
+            config.bridgeRoot,
+            'receipts',
+            ...ids,
+          ]),
+        ),
+      );
+    return receipts.map((receipt) => ({
+      ...receipt,
+      results: receipt.results.map((item) => {
+        const status = rows.find((row) => row.id === item.id)?.status;
+        return item.status === 'pending' && status ? { ...item, status } : item;
+      }),
+    }));
+  } catch {
+    return receipts;
+  }
+}

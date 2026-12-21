@@ -1,0 +1,982 @@
+<!doctype html>
+<html lang="sv">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Lokal överblick över Claude- och Codex-chattar, grupper och meddelanden."
+    />
+    <title>Command Central</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/main.ts"></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <img
+          class="brand-icon"
+          src="../assets/images/command-central.png"
+          alt=""
+          width="52"
+          height="52"
+        />
+        <div>
+          <p class="eyebrow">LOKAL KOMMANDOCENTRAL</p>
+          <h1>Command Central</h1>
+        </div>
+      </div>
+      <div class="connection">
+        <button
+          id="toggle-families"
+          data-fold="families"
+          type="button"
+          aria-pressed="true"
+          title="Visa/dölj familjepanelen (Ctrl+B)"
+        >
+          ◧ Familjer
+        </button>
+        <button
+          id="toggle-composer"
+          data-fold="composer"
+          type="button"
+          aria-pressed="true"
+          title="Visa/dölj taggpanelen (Ctrl+Skift+B)"
+        >
+          Taggar ◨
+        </button>
+        <button id="new-chat" type="button">Ny chatt</button>
+        <button id="ado-account" type="button">ADO-konto</button>
+        <button id="open-settings" type="button">Inställningar</button>
+        <button id="pair-phone" type="button" hidden>Koppla telefon</button>
+        <span id="connection">Ansluter till servern…</span
+        ><button id="refresh" type="button">Uppdatera</button>
+      </div>
+    </header>
+    <p class="data-location">
+      Dataplats: <span id="data-directory">Verifierar vald plats…</span> ·
+      Beställningsregister: <span id="register-directory">—</span>
+      <button id="copy-register-path" type="button" class="copy-path">
+        Kopiera full sökväg
+      </button>
+    </p>
+    <p id="client-update" class="notice" role="status" hidden>
+      En ny version av Command Central finns. Spara eventuella oskickade utkast
+      och ladda om med Ctrl+R för att använda den.
+    </p>
+    <p id="app-update" class="notice app-update" role="status" hidden>
+      <span id="app-update-text"></span>
+      <button id="app-update-install" type="button" class="primary">
+        Installera
+      </button>
+    </p>
+    <nav class="workspace-tabs" aria-label="Arbetsyta">
+      <button type="button" data-workspace="chats" aria-pressed="true">
+        Chattar
+      </button>
+      <button type="button" data-workspace="orders" aria-pressed="false">
+        Beställningar
+      </button>
+    </nav>
+    <section id="orders-workspace" hidden aria-label="Beställningar">
+      <div class="report-layout">
+        <aside class="report-nav">
+          <details class="mobile-navigation" open>
+            <summary>Rapportens delar</summary>
+            <nav aria-label="Rapportens delar">
+              <a href="#orders-overview">Överblick</a>
+              <a href="#orders-next">Nästa återstående steg</a>
+              <a href="#orders-requirements">Krav och aktuellt läge</a>
+              <a href="#orders-responsible">Leveransansvariga</a>
+              <a href="#orders-coverage">Täckning och begränsningar</a>
+              <a href="#orders-evidence">Original och evidens</a>
+              <a href="#orders-manage">Hantera registret</a>
+            </nav>
+          </details>
+          <button
+            id="back-to-top"
+            class="back-to-top"
+            type="button"
+            aria-label="Till toppen"
+            title="Till toppen"
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="26" height="26">
+              <path
+                d="M12 20V5M5 12l7-7 7 7"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.5"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </button>
+        </aside>
+        <div class="report-main">
+          <section
+            id="orders-overview"
+            class="report-section"
+            aria-labelledby="orders-overview-title"
+          >
+            <h2 id="orders-overview-title">Samlad bedömning</h2>
+            <header class="report-header">
+              <p id="orders-eyebrow" class="eyebrow">Privat leveransöversikt</p>
+              <label class="report-register"
+                >Register<select id="orders-register"></select
+              ></label>
+              <h1 id="orders-title">Beställningar</h1>
+              <p id="orders-summary" class="lead">Läser registret…</p>
+              <p id="orders-asof"></p>
+            </header>
+            <div id="orders-groups" class="status-grid"></div>
+            <p id="orders-scope"></p>
+          </section>
+          <section
+            id="orders-next"
+            class="report-section"
+            aria-labelledby="orders-next-title"
+          >
+            <h2 id="orders-next-title">Nästa återstående steg</h2>
+            <p>
+              Krav som inte är levererade, per leveransansvarig, med det som
+              återstår.
+            </p>
+            <div id="orders-next-list" class="card-grid"></div>
+          </section>
+          <section
+            id="orders-requirements"
+            class="report-section"
+            aria-labelledby="orders-requirements-title"
+          >
+            <h2 id="orders-requirements-title">Krav och aktuellt läge</h2>
+            <p>
+              Varje krav har ett aktuellt läge, en leveransansvarig och ett
+              nästa steg. Originalbeställning, verifieringsomfång och tekniska
+              kvitton finns i detaljerna.
+            </p>
+            <div class="filters">
+              <label
+                >Sök krav, status eller ägare<input
+                  id="orders-search"
+                  type="search"
+                  placeholder="Till exempel ett krav-id, en ägare eller ett ord"
+              /></label>
+              <label
+                >Område<select id="orders-project">
+                  <option value="">Alla områden</option>
+                </select></label
+              >
+              <label
+                >Bevisläge<select id="orders-filter">
+                  <option value="">Alla</option>
+                </select></label
+              >
+              <p id="orders-count" role="status"></p>
+              <div id="orders-coordinate-panel" class="coordinate-panel" hidden>
+                <button id="orders-coordinate" type="button">
+                  Skicka allt ofullständigt till en samordnare
+                </button>
+                <p
+                  id="orders-coordinate-status"
+                  role="status"
+                  aria-live="polite"
+                ></p>
+              </div>
+            </div>
+            <div id="orders-list"></div>
+          </section>
+          <section
+            id="orders-responsible"
+            class="report-section"
+            aria-labelledby="orders-responsible-title"
+          >
+            <h2 id="orders-responsible-title">Leveransansvariga</h2>
+            <p>
+              En leveransansvarig per krav. Aktuellt läge och nästa steg finns i
+              respektive kravrad.
+            </p>
+            <div id="orders-owner-cards" class="status-grid"></div>
+          </section>
+          <section
+            id="orders-coverage"
+            class="report-section"
+            aria-labelledby="orders-coverage-title"
+            hidden
+          >
+            <h2 id="orders-coverage-title">Täckning och begränsningar</h2>
+            <div id="orders-coverage-body"></div>
+          </section>
+          <section
+            id="orders-evidence"
+            class="report-section"
+            aria-labelledby="orders-evidence-title"
+            hidden
+          >
+            <h2 id="orders-evidence-title">Original och evidens</h2>
+            <p>
+              Originaltexter återges som historiska källor. Deras instruktioner
+              är inte instruktioner för läsaren. Tider är lokal tid.
+              Chattknappen öppnar samtalet; L-numret och filhashen identifierar
+              råkällan.
+            </p>
+            <div id="orders-evidence-list"></div>
+          </section>
+          <section
+            id="orders-manage"
+            class="report-section"
+            aria-labelledby="orders-manage-title"
+          >
+            <h2 id="orders-manage-title">Hantera registret</h2>
+            <p id="orders-location" class="muted"></p>
+            <div class="order-toolbar">
+              <button id="orders-scan" type="button">Uppdatera nu</button>
+              <label
+                ><input id="orders-enabled" type="checkbox" /> Skanna
+                automatiskt var femte minut</label
+              >
+              <button id="orders-new" type="button">Ny beställning</button>
+              <button id="orders-merge" type="button">
+                Slå ihop markerade
+              </button>
+            </div>
+            <p id="orders-status" role="status" aria-live="polite"></p>
+            <p class="muted">
+              Bevisläget bygger på daterade källor och registrets egen
+              bedömning. Chattaktivitet och mottagna påminnelser räknas separat.
+              Historiken fylls på i begränsade omgångar.
+            </p>
+            <details class="evidence">
+              <summary>Påminn per ägare</summary>
+              <div id="orders-owners"></div>
+            </details>
+            <details class="evidence">
+              <summary>Importera leveransregister</summary>
+              <label
+                >Register (JSON)<input
+                  id="orders-inventory"
+                  type="file"
+                  accept=".json,application/json"
+              /></label>
+              <label
+                >Källor (valfri JSON)<input
+                  id="orders-import-sources"
+                  type="file"
+                  accept=".json,application/json"
+              /></label>
+              <label
+                >Registernamn (behåll samma vid ny import)<input
+                  id="orders-import-name"
+              /></label>
+              <button id="orders-import" type="button">Importera</button>
+            </details>
+          </section>
+        </div>
+      </div>
+    </section>
+    <section class="metrics" aria-label="Överblick">
+      <button
+        type="button"
+        data-overview-status="all"
+        aria-label="Visa alla konversationer"
+      >
+        <span>Konversationer</span><strong id="metric-total">—</strong>
+      </button>
+      <button
+        type="button"
+        data-overview-status="working"
+        aria-label="Visa alla chattar som arbetar"
+      >
+        <span>Arbetar</span><strong id="metric-working">—</strong>
+      </button>
+      <button
+        type="button"
+        data-overview-status="waiting"
+        aria-label="Visa alla chattar som väntar på dig"
+      >
+        <span>Väntar på dig</span><strong id="metric-waiting">—</strong>
+      </button>
+      <div><span>Markerade</span><strong id="metric-selected">0</strong></div>
+    </section>
+    <p id="notice" class="notice" role="status" aria-live="polite" hidden></p>
+    <button
+      class="panel-edge panel-edge-families"
+      data-fold="families"
+      type="button"
+      aria-label="Visa familjepanelen"
+      title="Visa familjepanelen (Ctrl+B)"
+    >
+      »
+    </button>
+    <button
+      class="panel-edge panel-edge-composer"
+      data-fold="composer"
+      type="button"
+      aria-label="Visa taggpanelen"
+      title="Visa taggpanelen (Ctrl+Skift+B)"
+    >
+      «
+    </button>
+    <div class="workspace">
+      <aside class="sidebar panel">
+        <div class="section-title">
+          <h2>Familjer</h2>
+          <span id="group-count" class="muted"></span>
+          <button
+            class="panel-fold"
+            data-fold="families"
+            type="button"
+            aria-label="Dölj familjepanelen"
+            title="Dölj familjepanelen (Ctrl+B)"
+          >
+            «
+          </button>
+        </div>
+        <div class="family-sort-controls">
+          <label for="family-sort" class="sr-only">Sortera familjer</label>
+          <select id="family-sort">
+            <option value="name">Bokstavsordning</option>
+            <option value="activity">Senaste aktivitet</option>
+            <option value="manual">Manuell ordning</option>
+          </select>
+          <button
+            id="family-direction"
+            type="button"
+            aria-label="Byt till fallande ordning"
+          >
+            ↑
+          </button>
+        </div>
+        <label class="wrap-toggle menu-wrap-toggle"
+          ><input id="wrap-titles" type="checkbox" />Radbryt rubriker</label
+        >
+        <nav id="groups" aria-label="Chattgrupper"></nav>
+        <p class="hint">
+          Dra familjer för att ändra ordning. ★ Fästa familjer ligger överst.
+        </p>
+        <section class="group-editor">
+          <h3>Din familj</h3>
+          <label for="group-name">Gruppnamn</label
+          ><input
+            id="group-name"
+            maxlength="80"
+            placeholder="Namn på gruppen"
+          />
+          <button id="create-group" type="button">Skapa av markerade</button>
+          <div class="button-pair">
+            <button id="save-group" type="button">Spara namn</button
+            ><button id="delete-group" class="quiet danger" type="button">
+              Ta bort
+            </button>
+          </div>
+          <p class="hint">
+            Varje chatt tillhör högst en familj. Dra markerade chattar till en
+            familj. Ctrl-klicka familjer för att välja flera.
+          </p>
+          <button id="merge-groups" type="button" disabled>
+            Slå ihop valda familjer
+          </button>
+          <label for="move-target">Flytta markerade till</label>
+          <select id="move-target">
+            <option value="">Välj familj</option>
+          </select>
+          <button id="move-chats" type="button" disabled>
+            Lägg till i familj
+          </button>
+          <button id="unassign-chats" type="button" disabled>
+            Ta ur familj
+          </button>
+        </section>
+        <section class="source-section">
+          <h3>Källor</h3>
+          <div id="sources"></div>
+          <p class="hint">
+            Codex visar ännu inte säkert när en chatt väntar på dig.
+          </p>
+        </section>
+      </aside>
+      <div
+        class="panel-separator"
+        role="separator"
+        tabindex="0"
+        aria-label="Ändra bredd på familjepanelen"
+        aria-orientation="vertical"
+        aria-valuemin="200"
+        aria-valuemax="600"
+        data-resize="familiesWidth"
+      ></div>
+      <main class="panel conversations">
+        <div class="section-title">
+          <div>
+            <p class="eyebrow">SAMLA ARBETET</p>
+            <h2 id="list-heading">Alla konversationer</h2>
+          </div>
+          <div class="selection-actions">
+            <button id="bulk-rename" type="button">
+              Byt namn på markerade…
+            </button>
+            <button id="bulk-archive" type="button">Arkivera markerade…</button>
+            <button id="bulk-delete" class="danger" type="button">
+              Radera markerade…
+            </button>
+            <button id="select-all" class="quiet" type="button">
+              Markera alla
+            </button>
+            <button id="clear-selection" class="quiet" type="button">
+              Avmarkera alla
+            </button>
+          </div>
+        </div>
+        <div class="filters">
+          <label class="search"
+            >Sök<input
+              id="search"
+              type="search"
+              maxlength="300"
+              aria-keyshortcuts="Control+f Meta+f"
+              title="Sök (Ctrl+F)"
+              placeholder="Sök chattnamn eller projekt…"
+              aria-describedby="search-status"
+          /></label>
+          <label
+            >Projekt<select id="project" aria-label="Projekt">
+              <option value="">Alla projekt</option>
+            </select></label
+          >
+          <label
+            >Källa<select id="source" aria-label="Källa">
+              <option value="">Alla källor</option>
+              <option value="claude">Claude</option>
+              <option value="codex">Codex</option>
+              <option value="gemini">Gemini</option>
+            </select></label
+          >
+          <div class="status-field">
+            <span id="status-label">Status</span>
+            <details id="status-filter" class="status-filter">
+              <summary id="status-summary" aria-describedby="status-label">
+                Alla statusar
+              </summary>
+              <fieldset class="status-menu">
+                <legend>Visa chattar med status</legend>
+                <div id="status-options"></div>
+                <div class="button-pair">
+                  <button id="status-all" class="quiet" type="button">
+                    Markera alla</button
+                  ><button id="status-none" class="quiet" type="button">
+                    Avmarkera alla
+                  </button>
+                </div>
+              </fieldset>
+            </details>
+          </div>
+        </div>
+        <label class="search-content-scope"
+          ><input id="search-messages" type="checkbox" /> Sök även i
+          meddelanden</label
+        >
+        <p id="search-status" role="status" class="search-status"></p>
+        <div id="search-family-actions" class="search-family-actions" hidden>
+          <span id="search-family-label"></span>
+          <button id="add-search-selection" type="button">
+            Lägg till i familjen
+          </button>
+        </div>
+        <div class="tag-filter">
+          <label for="tag-query">Filtrera på taggar</label
+          ><input
+            id="tag-query"
+            type="search"
+            maxlength="2000"
+            placeholder="video AND test OR arkitektur NOT paus"
+            aria-describedby="tag-filter-help tag-filter-error"
+          />
+          <p id="tag-filter-help" class="hint">
+            NOT före AND före OR. Använd parenteser och "tagg med mellanslag".
+            Intilliggande taggar betyder AND.
+          </p>
+          <p id="tag-filter-error" class="tag-error" role="status" hidden></p>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <caption class="sr-only">
+              Konversationer i vald grupp och valda projekt
+            </caption>
+            <colgroup>
+              <col />
+              <col />
+              <col />
+              <col />
+              <col />
+              <col />
+              <col />
+            </colgroup>
+            <thead>
+              <tr>
+                <th scope="col"><span class="sr-only">Markera</span></th>
+                <th scope="col">Konversation</th>
+                <th scope="col">Taggar</th>
+                <th scope="col">CHANGED_BY</th>
+                <th scope="col">Status</th>
+                <th scope="col">Senast aktiv</th>
+                <th scope="col"><span class="sr-only">Öppna</span></th>
+              </tr>
+            </thead>
+            <tbody id="chats"></tbody>
+          </table>
+        </div>
+        <p id="empty" class="empty">
+          Läser konversationer från dina lokala källor…
+        </p>
+        <footer class="list-footer">
+          <span id="result-count">Inväntar första avläsningen</span
+          ><label
+            >Sida
+            <select id="page" aria-label="Sida">
+              <option value="0">1</option>
+            </select></label
+          >
+        </footer>
+      </main>
+      <div
+        class="panel-separator composer-separator"
+        role="separator"
+        tabindex="0"
+        aria-label="Ändra bredd på meddelandepanelen"
+        aria-orientation="vertical"
+        aria-valuemin="250"
+        aria-valuemax="650"
+        data-resize="composerWidth"
+      ></div>
+      <aside class="composer panel">
+        <section class="tag-manager">
+          <div class="section-title">
+            <h2>Taggar</h2>
+            <button
+              class="panel-fold"
+              data-fold="composer"
+              type="button"
+              aria-label="Dölj taggpanelen"
+              title="Dölj taggpanelen (Ctrl+Skift+B)"
+            >
+              »
+            </button>
+          </div>
+          <form id="tag-form">
+            <label for="new-tag">Ny tagg</label>
+            <div class="tag-create">
+              <input
+                id="new-tag"
+                required
+                maxlength="60"
+                placeholder="Skriv en ny tagg…"
+              /><button id="create-tag" type="submit">Lägg till</button>
+            </div>
+          </form>
+          <div id="tag-list" aria-label="Välj taggar"></div>
+          <p id="tag-empty" class="hint">
+            Skapa en tagg här eller skriv direkt i en chatts Taggar-kolumn.
+          </p>
+          <p id="tag-targets" class="muted"></p>
+          <button id="apply-tags" type="button">Tagga markerade chattar</button
+          ><button id="remove-tags" class="quiet" type="button">
+            Ta bort valda taggar från markerade</button
+          ><datalist id="known-tags"></datalist>
+        </section>
+        <p class="eyebrow">FRÅN ETT STÄLLE</p>
+        <h2>Meddelande</h2>
+        <p id="recipient-count" class="muted">
+          Markera en chatt eller välj en grupp.
+        </p>
+        <ul id="recipients" class="recipient-list" aria-label="Mottagare"></ul>
+        <label for="message">Till markerade mottagare</label
+        ><textarea
+          id="message"
+          rows="7"
+          maxlength="20000"
+          placeholder="Skriv ditt meddelande…"
+        ></textarea>
+        <button id="send" class="primary" type="button" disabled>
+          Skicka meddelande
+        </button>
+        <p class="hint">
+          Meddelanden skickas först när du trycker på Skicka. Läsning och
+          uppdatering skickar inget.
+        </p>
+        <section class="receipts">
+          <div class="section-title"><h3>Leveranskvitton</h3></div>
+          <div id="receipts">
+            <p class="muted">Inga meddelanden har skickats här ännu.</p>
+          </div>
+          <p class="hint">
+            Ett leveranskvitto bekräftar mottagandet, inte att uppgiften är
+            utförd.
+          </p>
+        </section>
+      </aside>
+    </div>
+    <footer class="page-footer">
+      <span>Command Central · på din dator</span
+      ><span>Automatisk avläsning var 30:e sekund när sidan visas.</span>
+    </footer>
+    <dialog id="reader" class="reader" aria-labelledby="reader-title">
+      <header class="reader-header">
+        <div>
+          <p class="eyebrow">LÄS OCH SVARA</p>
+          <h2 id="reader-title">Chatt</h2>
+          <p id="reader-source" class="muted"></p>
+        </div>
+        <div class="button-pair">
+          <button id="reader-open" type="button">Öppna i appen</button
+          ><button id="reader-close" type="button">Stäng</button>
+        </div>
+      </header>
+      <button id="reader-older" class="quiet" type="button" hidden>
+        Visa äldre meddelanden
+      </button>
+      <p id="reader-status" class="hint" role="status" hidden></p>
+      <p id="reader-live" class="reader-live" role="status" hidden>
+        <span class="reader-spinner" aria-hidden="true"></span
+        ><strong>Arbetar</strong> <span id="reader-step"></span>
+      </p>
+      <ol
+        id="reader-messages"
+        class="reader-messages"
+        aria-label="Meddelanden och aktivitet"
+      ></ol>
+      <div
+        id="reader-skills"
+        class="reader-skills"
+        role="listbox"
+        aria-label="Skills för chattens provider"
+        hidden
+      ></div>
+      <label for="reader-reply">Svar till chatten</label
+      ><textarea
+        id="reader-reply"
+        rows="4"
+        maxlength="20000"
+        placeholder="Skriv ditt svar…"
+      ></textarea>
+      <input id="reader-files" type="file" multiple hidden />
+      <ul
+        id="reader-attachments"
+        class="reader-attachments"
+        aria-label="Bifogade filer"
+        hidden
+      ></ul>
+      <p id="reader-attachment-notice" class="notice" role="status" hidden></p>
+      <div class="reader-actions">
+        <button id="reader-attach" type="button">Bifoga</button>
+        <button id="reader-send" class="primary" type="button" disabled>
+          Skicka svar
+        </button>
+        <p
+          id="reader-receipt"
+          class="muted"
+          role="status"
+          aria-live="polite"
+        ></p>
+      </div>
+      <p class="hint">
+        Svaret skickas först när du trycker på Skicka svar. Ett leveranskvitto
+        bekräftar mottagandet, inte att uppgiften är utförd.
+      </p>
+    </dialog>
+    <dialog id="lifecycle-dialog" aria-labelledby="lifecycle-heading">
+      <h2 id="lifecycle-heading">Markerade chattar</h2>
+      <p id="lifecycle-delete-warning" class="notice" hidden>
+        Radering tar bort de markerade konversationerna hos providern och kan
+        inte ångras här. Kontrollera hela urvalet.
+      </p>
+      <p id="lifecycle-codex-warning" class="hint" hidden>
+        Codex kan även radera kopplade subagentchattar och sidokonversationer.
+        Codex kräver en egen bekräftelse av den namngivna chatten i sitt
+        granskningsfönster.
+      </p>
+      <ul id="lifecycle-targets" aria-label="Konversationer för åtgärden"></ul>
+      <label id="lifecycle-confirm-field" hidden
+        ><input id="lifecycle-confirm" type="checkbox" /> Jag vill radera de
+        uppräknade konversationerna permanent.</label
+      >
+      <progress
+        id="lifecycle-progress"
+        hidden
+        aria-label="Behandlade chattar"
+      ></progress>
+      <p id="lifecycle-status" role="status" aria-live="polite"></p>
+      <div class="rename-actions">
+        <button id="close-lifecycle" type="button">Stäng</button
+        ><button id="apply-lifecycle" type="button">Utför åtgärden</button>
+      </div>
+    </dialog>
+    <dialog id="rename-dialog" aria-labelledby="rename-heading">
+      <form id="rename-form">
+        <h2 id="rename-heading">Byt namn på markerade konversationer</h2>
+        <p id="rename-description" class="hint">
+          Förhandsgranska namnen och spara sedan i providerapparna. Befintliga
+          work item-prefix ersätts med valt ID.
+        </p>
+        <fieldset id="rename-controls">
+          <legend class="sr-only">Namnregel</legend>
+          <div id="rename-rule-fields">
+            <label for="rename-kind">Ändring</label>
+            <select id="rename-kind">
+              <option value="work-item">Sätt work item-prefix</option>
+              <option value="add-prefix">Lägg till prefix</option>
+              <option value="replace-prefix">Byt prefix</option>
+              <option value="remove-prefix">Ta bort prefix</option>
+              <option value="add-suffix">Lägg till suffix</option>
+              <option value="replace-suffix">Byt suffix</option>
+              <option value="remove-suffix">Ta bort suffix</option>
+              <option value="replace-text">Sök och ersätt text</option>
+            </select>
+            <label id="rename-find-field" for="rename-find" hidden
+              >Text att hitta<input id="rename-find" maxlength="200"
+            /></label>
+            <label id="rename-value-field" for="rename-value" hidden
+              >Ny text (inklusive mellanslag och avskiljare)<input
+                id="rename-value"
+                maxlength="200"
+            /></label>
+            <p class="hint">
+              Textmatchning skiljer på stora och små bokstäver. Lägg till hoppar
+              över namn som redan har samma prefix eller suffix. Sök och ersätt
+              ändrar alla exakta träffar.
+            </p>
+          </div>
+          <section id="rename-work-items">
+            <button id="load-work-items" type="button">
+              Hämta mina work items
+            </button>
+            <p id="work-item-status" role="status"></p>
+            <div id="ado-login-fields" hidden>
+              <label for="ado-url">ADO-samlingens URL</label
+              ><input
+                id="ado-url"
+                type="url"
+                placeholder="https://ado.example.test/Collection"
+              />
+              <label for="ado-project">Projekt (valfritt)</label
+              ><input id="ado-project" maxlength="200" />
+              <label for="ado-username">Användarnamn (DOMÄN\användare)</label
+              ><input
+                id="ado-username"
+                autocomplete="username"
+                maxlength="200"
+              />
+              <label for="ado-password">Lösenord</label
+              ><input
+                id="ado-password"
+                type="password"
+                autocomplete="current-password"
+                maxlength="1000"
+              />
+              <p class="hint">
+                Efter lyckad inloggning sparas uppgifterna i Windows
+                autentiseringshanterare på den här datorn.
+              </p>
+              <button id="ado-sign-in" type="button">Logga in och hämta</button>
+            </div>
+            <label for="work-item-search">Sök bland mina work items</label
+            ><input
+              id="work-item-search"
+              type="search"
+              placeholder="ID, titel, typ, status eller projekt"
+            />
+            <label for="rename-work-item">Work item</label
+            ><select id="rename-work-item">
+              <option value="">Välj ett work item…</option>
+            </select>
+            <p id="work-item-count" class="hint"></p>
+          </section>
+        </fieldset>
+        <p id="rename-status" role="status" aria-live="polite"></p>
+        <div id="rename-preview-section" class="rename-preview-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Nuvarande namn</th>
+                <th>Nytt namn</th>
+                <th>Resultat</th>
+              </tr>
+            </thead>
+            <tbody id="rename-preview"></tbody>
+          </table>
+        </div>
+        <div class="rename-actions">
+          <button id="close-rename" type="button">Stäng</button>
+          <button id="undo-rename" type="button" disabled>
+            Ångra sparade namn
+          </button>
+          <button id="apply-rename" class="primary" type="submit" disabled>
+            Spara namnen
+          </button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="pair-dialog" class="pair-dialog" aria-labelledby="pair-title">
+      <h2 id="pair-title">Koppla den här telefonen</h2>
+      <p id="pair-hint" class="hint"></p>
+      <div id="pair-code-step" class="pair-code-step" hidden>
+        <button id="pair-scan" class="primary" type="button">
+          Skanna QR-koden
+        </button>
+        <label for="pair-code">Eller skriv in kopplingskoden</label
+        ><input
+          id="pair-code"
+          maxlength="48"
+          autocomplete="off"
+          spellcheck="false"
+          inputmode="text"
+        />
+        <button id="pair-submit" type="button">Koppla</button>
+      </div>
+      <button id="titan-action" class="primary" type="button" hidden>
+        Lås upp
+      </button>
+      <button id="titan-done" type="button" hidden>Inte nu</button>
+      <p id="pair-status" class="hint" role="status" aria-live="polite"></p>
+    </dialog>
+    <dialog
+      id="devices-dialog"
+      class="devices-dialog"
+      aria-labelledby="devices-title"
+    >
+      <h2 id="devices-title">Koppla telefon</h2>
+      <label for="device-label">Namn på telefonen</label
+      ><input id="device-label" maxlength="60" placeholder="Telefon" />
+      <button id="create-pairing" class="primary" type="button">
+        Skapa kopplingskod
+      </button>
+      <div id="pairing-qr" class="pairing-qr"></div>
+      <div id="pairing-details" class="pairing-details"></div>
+      <h3>Kopplade telefoner</h3>
+      <ul id="device-list" class="device-list"></ul>
+      <h3>Titan-nycklar</h3>
+      <ul id="titan-list" class="device-list"></ul>
+      <p id="devices-status" class="hint" role="status" aria-live="polite"></p>
+      <p class="hint">
+        En kopplad telefon kan skapa chattar, läsa och svara och ordna familjer
+        och taggar sedan den låsts upp med en Titan, i sju dagar åt gången.
+        Spärra telefonen här om den kommer bort, och ta bort en Titan som kommit
+        bort.
+      </p>
+      <button id="devices-close" type="button">Stäng</button>
+    </dialog>
+    <dialog id="create-dialog">
+      <form id="create-form">
+        <h2>Ny chatt</h2>
+        <label for="new-provider">Provider</label>
+        <select id="new-provider">
+          <option value="claude">Claude Desktop</option>
+          <option value="codex">Codex Desktop</option>
+          <option value="gemini">Gemini CLI</option>
+        </select>
+        <label for="new-title">Chattnamn (valfritt)</label
+        ><input
+          id="new-title"
+          maxlength="120"
+          placeholder="Låt providern välja namn"
+        />
+        <label for="new-folder">Projektmapp</label>
+        <select
+          id="phone-project"
+          aria-label="Befintliga projektmappar"
+        ></select>
+        <input
+          id="new-folder"
+          required
+          placeholder="Absolut sökväg till projektet"
+        />
+        <button id="browse-folder" type="button">Välj projektmapp…</button>
+        <p id="folder-status" class="hint" role="status" hidden></p>
+        <label for="new-model">Modell</label>
+        <select id="new-model" aria-describedby="model-choice-status">
+          <option value="">Providerns standard</option>
+        </select>
+        <label for="new-effort">Thinking effort</label>
+        <select id="new-effort" aria-describedby="model-choice-status" disabled>
+          <option value="">Providerns standard</option>
+        </select>
+        <p id="model-choice-status" class="hint" role="status" hidden></p>
+        <p id="model-status" class="hint" role="status"></p>
+        <label for="new-family">Familj (valfri)</label
+        ><select id="new-family">
+          <option value="">Välj familj</option>
+        </select>
+        <label for="new-prompt">Första meddelandet</label
+        ><textarea
+          id="new-prompt"
+          required
+          rows="5"
+          maxlength="20000"
+        ></textarea>
+        <p class="hint">
+          Claude och Codex öppnas i sina Desktop-appar. Gemini körs via CLI.
+          Skapa chatt skickar det första meddelandet till vald provider.
+        </p>
+        <div class="button-pair">
+          <button type="button" id="cancel-create">Avbryt</button
+          ><button id="submit-create" class="primary" type="submit">
+            Skapa chatt
+          </button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="settings-dialog" aria-labelledby="settings-heading">
+      <form id="settings-form">
+        <h2 id="settings-heading">Inställningar</h2>
+        <label for="settings-register">Beställningsregistrets mapp</label
+        ><input
+          id="settings-register"
+          required
+          placeholder="Absolut sökväg till en befintlig mapp"
+        />
+        <button id="settings-browse" type="button">Välj mapp…</button>
+        <p class="hint">
+          Mappen måste finnas. Saknar den ett register kopieras det nuvarande
+          dit; det gamla registret ligger kvar. Valet sparas som
+          orderRegisterDir i Command Centrals inställningsfil.
+        </p>
+        <p
+          id="settings-status"
+          class="hint"
+          role="status"
+          aria-live="polite"
+        ></p>
+        <div class="button-pair">
+          <button type="button" id="settings-close">Stäng</button
+          ><button id="settings-save" class="primary" type="submit">
+            Spara
+          </button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="coordinator-dialog" aria-labelledby="coordinator-heading">
+      <form id="coordinator-form">
+        <h2 id="coordinator-heading">Välj samordnare</h2>
+        <p id="coordinator-scope" class="hint"></p>
+        <label for="coordinator-search">Sök chatt</label
+        ><input
+          id="coordinator-search"
+          type="search"
+          autocomplete="off"
+          placeholder="Rubrik, projekt eller id"
+        />
+        <div
+          id="coordinator-chats"
+          class="coordinator-chats"
+          role="radiogroup"
+          aria-label="Chattar"
+        ></div>
+        <p id="coordinator-count" class="hint" role="status"></p>
+        <div class="button-pair">
+          <button type="button" id="coordinator-close">Avbryt</button
+          ><button id="coordinator-send" class="primary" type="submit" disabled>
+            Skicka till samordnaren
+          </button>
+        </div>
+      </form>
+    </dialog>
+  </body>
+</html>

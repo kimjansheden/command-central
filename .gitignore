@@ -1,0 +1,8 @@
+.claude-plugin/types/
+node_modules/
+tsconfig.json
+dist/
+.sites-runtime/
+
+.env*
+*.local.json

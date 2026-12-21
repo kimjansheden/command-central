@@ -1,0 +1,11 @@
+{
+  "appId": "app.commandcentral.mobile",
+  "appName": "Command Central",
+  "webDir": "../dist/web",
+  "loggingBehavior": "none",
+  "server": { "androidScheme": "https" },
+  "android": {
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": false
+  }
+}

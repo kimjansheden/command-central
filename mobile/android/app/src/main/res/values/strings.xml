@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Command Central</string>
+    <string name="title_activity_main">Command Central</string>
+    <string name="package_name">app.commandcentral.mobile</string>
+    <string name="custom_url_scheme">app.commandcentral.mobile</string>
+</resources>
