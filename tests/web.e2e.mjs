@@ -56,6 +56,10 @@ test('opening chats stays independent of a pending mutation and only disables th
     const second = fixture.data.chats[1];
     second.href = 'claude://code/continue?session=local_synthetic-second';
     await page.locator('#refresh').click();
+    // The second chat can be opened once the refreshed list has its link.
+    await page
+      .locator(`[data-chat-key="${second.key}"] [data-action="open"]:enabled`)
+      .waitFor();
     await page.route('**/api/action', async (route) => {
       const request = route.request().postDataJSON();
       if (request.action === 'save-group') {

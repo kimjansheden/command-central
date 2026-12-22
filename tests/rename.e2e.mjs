@@ -289,6 +289,7 @@ test('archive progress arrives before completion and archived chats stay hidden 
       } else await route.continue();
     });
     await page.goto(fixture.url);
+    await page.locator('#chats tr').first().waitFor();
     await page
       .getByRole('button', { name: 'Markera alla', exact: true })
       .click();
