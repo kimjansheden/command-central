@@ -106,6 +106,13 @@ export type TranscriptSignal = TurnSignal & {
   readonly lastEntryAtMs: EpochMs | null;
 };
 
+/** The signal of a transcript that does not exist or could not be read. */
+export const UNKNOWN_TURN: TranscriptSignal = {
+  turnState: 'unknown',
+  transcriptMtimeMs: null,
+  lastEntryAtMs: null,
+};
+
 /** Throws when the transcript exists but cannot be read; `unknown` when it does not exist. */
 export async function readTranscriptTurnState(
   fs: ReadOnlyFs,
@@ -114,13 +121,7 @@ export async function readTranscriptTurnState(
   freshnessMs: number = DEFAULT_THRESHOLDS.workingFreshnessMs,
 ): Promise<TranscriptSignal> {
   const stat = await fs.stat(transcriptPath);
-  if (stat === null || !stat.isFile) {
-    return {
-      turnState: 'unknown',
-      transcriptMtimeMs: null,
-      lastEntryAtMs: null,
-    };
-  }
+  if (stat === null || !stat.isFile) return UNKNOWN_TURN;
   const entries = parseJsonLines(await fs.readTail(transcriptPath, TAIL_BYTES));
   const verdict = classify(entries);
   const entry = lastTurnEntry(entries);

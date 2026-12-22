@@ -120,6 +120,20 @@ describe('orderHandoffText', () => {
     expect(text).toContain('Tidigare ägare: saknas');
   });
 
+  it('names a Claude Code session as a Claude chat, in the inventory and from its key', () => {
+    const id = '10000000-0000-4000-8000-000000000001';
+    const key = `claude-cli:${id}`;
+    const started = {
+      ...context.owners[0]!,
+      key,
+      source: 'claude-cli' as const,
+    };
+    for (const owners of [[started], []])
+      expect(
+        orderHandoffText(order({ owners: [key] }), { ...context, owners }).text,
+      ).toContain(`Claude-chatt, id ${id}`);
+  });
+
   it('names a chat that has left the inventory from its key', () => {
     const { text } = orderHandoffText(order(), { ...context, owners: [] });
     expect(text).toContain(

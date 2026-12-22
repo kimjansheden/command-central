@@ -12,11 +12,20 @@ import { createCodexSource } from '../chat-core/main/sources/codex/codexSource.t
 import { createCodexDbReader } from '../chat-core/main/sources/codex/sqliteReader.ts';
 import { createCodexTurnReader } from '../chat-core/main/sources/codex/turnHistory.ts';
 import { readCodexConversation } from '../chat-core/main/sources/codex/conversationPage.ts';
-import { readClaudeConversation } from '../chat-core/main/sources/claude/transcriptPage.ts';
+import {
+  readClaudeConversation,
+  readClaudeTranscript,
+} from '../chat-core/main/sources/claude/transcriptPage.ts';
+import { createStartedClaudeSource } from '../chat-core/main/sources/claude/startedSource.ts';
 import { createNodeReadOnlyFs } from '../chat-core/main/sources/fs.ts';
 import { centralConfigDigest, type CentralConfig } from './config';
 import { readCodexTitles, codexDisplayTitle } from './codexTitles';
 import { readGeminiConversation } from './geminiHistory';
+import {
+  claudeStart,
+  claudeStartIds,
+  claudeStartSessions,
+} from './claudeStarts';
 
 /** Composes the package-owned Claude and Codex adapters for one configuration. */
 function createCentralSources(config: CentralConfig, fs: ReadOnlyFs) {
@@ -40,7 +49,13 @@ function createCentralSources(config: CentralConfig, fs: ReadOnlyFs) {
     hostKey: `local:${config.codexHome}`,
     includeArchived: true,
   });
-  return { codex, claude, fs };
+  const startedClaude = createStartedClaudeSource({
+    fs,
+    clock,
+    transcriptRoot: config.claudeTranscriptRoot,
+    sessions: () => claudeStartSessions(config),
+  });
+  return { codex, claude, all: [codex, claude, startedClaude], fs };
 }
 
 const sourcesByConfig = new Map<
@@ -63,12 +78,33 @@ export function centralSources(config: CentralConfig) {
   return sources;
 }
 
-/** Attempts both sources independently; unreadable sources remain explicit failures. */
+/** A session Command Central started keeps its own key: Claude Desktop's record of it is left out. */
+async function withoutStartedSessions(
+  config: CentralConfig,
+  results: SourceReadResult[],
+): Promise<SourceReadResult[]> {
+  const started = await claudeStartIds(config);
+  return results.map((result) =>
+    result.ok && result.source === 'claude'
+      ? {
+          ...result,
+          chats: result.chats.filter(
+            (chat) => !started.has(chat.cliSessionId ?? ''),
+          ),
+        }
+      : result,
+  );
+}
+
+/** Attempts every source independently; unreadable sources remain explicit failures. */
 export async function readCentralSources(
   sources: readonly ChatSource[],
   config: CentralConfig,
 ): Promise<SourceReadResult[]> {
-  const results = await Promise.all(sources.map((source) => source.read()));
+  const results = await withoutStartedSessions(
+    config,
+    await Promise.all(sources.map((source) => source.read())),
+  );
   try {
     const titles = await readCodexTitles(config.codexHome);
     return results.map((result) =>
@@ -140,6 +176,13 @@ export async function readCentralConversation(
         nowMs: Date.now(),
       },
       nativeId,
+      cursor,
+    );
+  if (source === 'claude-cli')
+    return readClaudeTranscript(
+      { fs, transcriptRoot: config.claudeTranscriptRoot, nowMs: Date.now() },
+      nativeId,
+      [(await claudeStart(config, nativeId)).folder],
       cursor,
     );
   if (source === 'gemini')

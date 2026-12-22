@@ -7,6 +7,7 @@ import { deriveStatus } from '../chat-core/main/domain/status.ts';
 import { createDeepLinkBuilder } from '../chat-core/main/actions/deepLinks.ts';
 import type { CentralConfig, CentralGroup } from './config';
 import type { Snapshot } from '../types';
+import { chatProvider } from '../shared/provider';
 
 /** Keeps source labels intact and folds line breaks only for single-line presentation. */
 export function centralLabel(value: string): string {
@@ -42,7 +43,7 @@ function centralChat(
     key: chat.key,
     source: chat.source,
     nativeId: chat.nativeId,
-    ...(chat.source === 'claude'
+    ...(chatProvider(chat.source) === 'claude'
       ? { cliSessionId: chat.cliSessionId ?? null }
       : {}),
     title: centralLabel(chat.title) || 'Namnlös chatt',

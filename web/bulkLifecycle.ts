@@ -1,4 +1,5 @@
 import type { Chat } from '../types';
+import { chatProvider } from '../shared/provider';
 import { renderDashboard, type BrowserView } from './render';
 import { control, text } from './dom';
 import { renameAction } from './renameApi';
@@ -53,7 +54,7 @@ function renderLifecycleTargets(results?: LifecycleResult[]): void {
         text('strong', chat.title),
         text(
           'span',
-          `${chat.source} · ${result ? labels[result.status] : !available ? labels.unsupported : chat.status === 'working' ? labels.blocked : 'Vald'}`,
+          `${chatProvider(chat.source)} · ${result ? labels[result.status] : !available ? labels.unsupported : chat.status === 'working' ? labels.blocked : 'Vald'}`,
         ),
       );
       return row;

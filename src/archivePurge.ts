@@ -4,6 +4,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { promisify } from 'node:util';
 import type { Chat } from '../types';
+import { chatProvider } from '../shared/provider';
 import type { CentralConfig } from './config';
 import { centralSnapshot } from './model';
 import { claudeChatFiles, manageNativeChat } from './nativeLifecycle';
@@ -55,7 +56,7 @@ export type PurgeDeps = {
   chats: () => Promise<Chat[]>;
   codexRollout: (id: string) => string | null;
   claudeFiles: (chat: Chat) => Promise<{
-    session: string;
+    session: string | null;
     transcript: string | null;
   }>;
   deleteCodex: (id: string) => Promise<void>;
@@ -256,7 +257,7 @@ async function candidates(
             ),
           remove: () => deps.deleteCodex(chat.nativeId),
         });
-      } else if (chat.source === 'claude') {
+      } else if (chatProvider(chat.source) === 'claude') {
         const { session, transcript } = await deps.claudeFiles(chat);
         if (!transcript) {
           rows.push(kept('transcript not found'));
@@ -275,13 +276,16 @@ async function candidates(
             ),
           remove: async () => {
             // Desktop metadata (title, folder) has no other backup; keep a copy.
-            const kept = path.join(
-              options.claudeBackupDir,
-              'archive',
-              'desktop-sessions',
-            );
-            await mkdir(kept, { recursive: true });
-            await copyFile(session, path.join(kept, path.basename(session)));
+            // A session started here keeps its own in the launch record.
+            if (session) {
+              const kept = path.join(
+                options.claudeBackupDir,
+                'archive',
+                'desktop-sessions',
+              );
+              await mkdir(kept, { recursive: true });
+              await copyFile(session, path.join(kept, path.basename(session)));
+            }
             await deps.deleteClaude(chat);
           },
         });
@@ -376,11 +380,10 @@ export function livePurgeDeps(
   config: CentralConfig,
   codexExecutable: () => Promise<string>,
 ): PurgeDeps {
-  const sources = centralSources(config);
   return {
     chats: async () =>
       centralSnapshot(
-        await readCentralSources([sources.codex, sources.claude], config),
+        await readCentralSources(centralSources(config).all, config),
         [],
         Date.now(),
       ).chats,

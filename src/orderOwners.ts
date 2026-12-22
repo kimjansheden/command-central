@@ -3,6 +3,7 @@ import type { CentralConfig } from './config';
 import { centralSnapshot } from './model';
 import { centralSources, readCentralSources } from './sources';
 import type { OrderOwner } from '../shared/orders';
+import { chatProvider } from '../shared/provider';
 
 /** Stored native settings, not proof of a running turn's effective model; empty when they cannot be read. */
 function codexOrderSettings(
@@ -17,11 +18,7 @@ function codexOrderSettings(
 
 /** Historical owners remain visible, including archived chats; transport rechecks eligibility at send time. */
 export async function orderInventory(config: CentralConfig) {
-  const sources = centralSources(config);
-  const results = await readCentralSources(
-    [sources.codex, sources.claude],
-    config,
-  );
+  const results = await readCentralSources(centralSources(config).all, config);
   const snapshot = centralSnapshot(results, [], Date.now());
   const settings = codexOrderSettings(config);
   const owners: OrderOwner[] = snapshot.chats.map((chat) => ({
@@ -39,7 +36,7 @@ export async function orderInventory(config: CentralConfig) {
       !!config.bridgeRoot &&
       !!config.codexCallerThreadId,
     overrideReason:
-      chat.source === 'claude'
+      chatProvider(chat.source) === 'claude'
         ? 'Claude kan behålla aktuell modell via bridgen. Native modellbyte är ännu inte verifierat.'
         : 'Codex använder modellvalet för nästa tillämpliga tur. Pågående tur påverkas inte.',
     href: chat.href,

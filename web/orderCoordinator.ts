@@ -9,6 +9,7 @@ import {
   metadataSearchRank,
   searchTerms,
 } from '../shared/search';
+import { chatProvider } from '../shared/provider';
 import { control, text } from './dom';
 import { orderRequest } from './orderApi';
 import { followReceipt, receiptText } from './orderReminder';
@@ -55,7 +56,7 @@ function choiceLabel(
     text('span', owner.title),
     text(
       'small',
-      [owner.project.split(/[\\/]/).pop(), owner.source]
+      [owner.project.split(/[\\/]/).pop(), chatProvider(owner.source)]
         .filter(Boolean)
         .join(' · '),
     ),

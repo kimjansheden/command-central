@@ -26,6 +26,9 @@ export function isStale(health: Pick<SourceHealth, 'state'>): boolean {
  * Status precedence, first match wins:
  * unknown, limited, waiting, working, unread, dusty, idle.
  *
+ * `unknown` means the source was never read, or the chat's only turn record is
+ * missing (`unrecorded`).
+ *
  * `limited` means the latest turn stopped and its recorded reset has yet to pass.
  *
  * `waiting` means only that the source itself says the user must act
@@ -46,6 +49,7 @@ export function deriveStatus(
   if (health.state !== 'ok' && health.lastSuccessAtMs === null) {
     return 'unknown';
   }
+  if (signals.unrecorded) return 'unknown';
 
   if (
     signals.turnState === 'limited' &&

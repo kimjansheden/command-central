@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -7,6 +7,7 @@ import { createProviderChat, readCreatedChats, runGemini } from './launchers';
 import { auditCentralMessage } from './transport';
 
 vi.mock('./transport', () => ({ auditCentralMessage: vi.fn() }));
+const claudeSession = '10000000-0000-4000-8000-000000000003';
 let config: CentralConfig;
 const run = vi.fn();
 let request: Extract<CentralRequest, { action: 'create-chat' }>;
@@ -64,11 +65,14 @@ it('uses the native Codex launcher once and retains only metadata', async () => 
   expect(await readdir(path.join(config.dataDir, 'launch-input'))).toEqual([]);
 });
 
-it('imports Claude into Desktop through the existing launcher and resumes Gemini through its CLI', async () => {
+it('registers a live Claude chat from the session launcher and resumes Gemini through its CLI', async () => {
   run.mockResolvedValue(
     JSON.stringify({
-      imported: true,
-      desktopSessionId: 'local_synthetic-launch',
+      working: true,
+      sessionId: claudeSession,
+      transcriptPermissionMode: 'acceptEdits',
+      requestedPermissionMode: 'default',
+      reply: 'PRIVATE SYNTHETIC ANSWER',
     }),
   );
   const claude = await createProviderChat(
@@ -76,8 +80,24 @@ it('imports Claude into Desktop through the existing launcher and resumes Gemini
     { ...request, provider: 'claude' },
     run,
   );
-  expect(claude.chat?.key).toBe('claude:local_synthetic-launch');
+  expect(claude).toMatchObject({
+    state: 'created',
+    permissionMode: 'acceptEdits',
+    chat: {
+      key: `claude-cli:${claudeSession}`,
+      source: 'claude-cli',
+      nativeId: claudeSession,
+      href: null,
+    },
+  });
   expect(run.mock.calls[0]?.[0]).toBe('powershell.exe');
+  const args = run.mock.calls[0]?.[1] as string[];
+  expect(args[args.indexOf('-TaskKey') + 1]).toBe(request.requestId);
+  expect(args).toContain('-FromCommandCentral');
+  expect(args).not.toContain('-PermissionMode');
+  expect(JSON.stringify(await readCreatedChats(config))).not.toContain(
+    'PRIVATE',
+  );
   const gemini = await createProviderChat(
     config,
     { ...request, requestId: crypto.randomUUID(), provider: 'gemini' },
@@ -94,6 +114,72 @@ it('imports Claude into Desktop through the existing launcher and resumes Gemini
     run,
   );
   expect(run.mock.calls[2]?.[1]).toContain('--resume');
+});
+
+it.each([
+  [
+    'working but unconfirmed on a surface',
+    { working: true, sessionId: claudeSession },
+    'created',
+    true,
+  ],
+  [
+    'whose first answer was not seen in time',
+    { working: false, sessionId: claudeSession, launcherExitCode: 5 },
+    'indeterminate',
+    true,
+  ],
+  [
+    'stopped before its assignment',
+    { working: false, sessionId: claudeSession, launcherExitCode: 3 },
+    'indeterminate',
+    false,
+  ],
+  ['without a session id', { working: true }, 'indeterminate', false],
+  ['without a receipt', '', 'indeterminate', false],
+] as const)(
+  'a launcher that exits non-zero with a chat %s is recorded from its receipt, once',
+  async (_name, receipt, state, listed) => {
+    run.mockRejectedValue(
+      Object.assign(new Error('Synthetic exit'), {
+        stdout: receipt && JSON.stringify(receipt),
+      }),
+    );
+    const claude = { ...request, provider: 'claude' as const };
+    const record = await createProviderChat(config, claude, run);
+    expect(record.state).toBe(state);
+    expect(record.chat?.key).toBe(
+      listed ? `claude-cli:${claudeSession}` : undefined,
+    );
+    expect(await createProviderChat(config, claude, run)).toMatchObject({
+      state,
+      reused: true,
+    });
+    expect(run).toHaveBeenCalledTimes(1);
+  },
+);
+
+it('still reads a creation record that names a Claude Desktop session', async () => {
+  const record = {
+    requestId: request.requestId,
+    state: 'created',
+    chat: {
+      key: 'claude:local_synthetic-launch',
+      source: 'claude',
+      nativeId: 'local_synthetic-launch',
+      title: 'Synthetic task',
+      project: 'example',
+      status: 'unknown',
+      touchedAtMs: 1000,
+      href: 'claude://resume?session=synthetic-launch',
+    },
+    folder: request.folder,
+  };
+  await writeFile(
+    path.join(config.dataDir, `launch-${request.requestId}.json`),
+    JSON.stringify(record),
+  );
+  expect(await readCreatedChats(config)).toEqual([record]);
 });
 
 it('does not launch after an audit rejection and records uncertainty without retrying', async () => {
@@ -119,7 +205,7 @@ it.each(['codex', 'claude'] as const)(
       JSON.stringify(
         provider === 'codex'
           ? { threadId: '10000000-0000-4000-8000-000000000001' }
-          : { imported: true, desktopSessionId: 'local_synthetic-unnamed' },
+          : { working: true, sessionId: claudeSession },
       ),
     );
     await createProviderChat(

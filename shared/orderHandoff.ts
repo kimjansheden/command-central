@@ -1,5 +1,7 @@
 import { ORDER_LABELS, type Order, type OrdersView } from './orders';
 import { redactSecrets } from './secretText';
+import type { Chat } from '../types';
+import { providerName } from './provider';
 
 /** What the register supplies for a handoff: the order's owners and its reminder receipts. */
 export type HandoffContext = Pick<OrdersView, 'owners' | 'receipts'>;
@@ -10,8 +12,6 @@ export type OrderHandoff = {
   /** One line per field that lost values to secret omission; never the values themselves. */
   omitted: string[];
 };
-
-const SOURCE_NAMES = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini' };
 
 /** UTC keeps the text identical wherever it is copied and lets the format be tested exactly. */
 function moment(valueMs: number): string {
@@ -24,9 +24,9 @@ function moment(valueMs: number): string {
 function ownerLabel(key: string, owners: HandoffContext['owners']): string {
   const owner = owners.find((candidate) => candidate.key === key);
   if (owner)
-    return `${owner.title} (${SOURCE_NAMES[owner.source]}-chatt, id ${owner.nativeId})`;
+    return `${owner.title} (${providerName(owner.source)}-chatt, id ${owner.nativeId})`;
   const [source = '', ...id] = key.split(':');
-  const name = SOURCE_NAMES[source as keyof typeof SOURCE_NAMES];
+  const name = providerName(source as Chat['source']);
   return name ? `${name}-chatt, id ${id.join(':')}` : `chatt ${key}`;
 }
 

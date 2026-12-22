@@ -7,6 +7,7 @@ import type {
   ToolCall,
   ToolResult,
 } from '../types';
+import { chatProvider, providerName } from '../shared/provider';
 import type { BrowserView } from './render';
 import { control, text } from './dom';
 import { renderOpenButton } from './openChat';
@@ -427,9 +428,7 @@ export function renderReader(view: BrowserView): void {
   setText(control('#reader-title'), chat?.title ?? 'Chatten saknas');
   setText(
     control('#reader-source'),
-    chat
-      ? `${chat.source === 'claude' ? 'Claude' : chat.source === 'gemini' ? 'Gemini' : 'Codex'} · ${chat.project}`
-      : '',
+    chat ? `${providerName(chat.source)} · ${chat.project}` : '',
   );
   renderOpenButton(control<HTMLButtonElement>('#reader-open'), chat, view);
   // A selection is left alone: the messages and the live step are drawn once it is released.
@@ -676,8 +675,12 @@ export function wireReader(
   reply.oninput = () => renderReader(view);
   wireSkillPicker(
     reply,
-    () =>
-      view.snapshot?.chats.find((chat) => chat.key === reader.chatKey)?.source,
+    () => {
+      const chat = view.snapshot?.chats.find(
+        (chat) => chat.key === reader.chatKey,
+      );
+      return chat && chatProvider(chat.source);
+    },
     () => renderReader(view),
   );
   // This click is the only path to a reply. Enter in the textarea stays a newline.

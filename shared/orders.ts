@@ -248,7 +248,7 @@ export type OrderOwner = {
   key: string;
   title: string;
   project: string;
-  source: 'claude' | 'codex' | 'gemini';
+  source: 'claude' | 'claude-cli' | 'codex' | 'gemini';
   nativeId: string;
   archived: boolean;
   model: string | null;

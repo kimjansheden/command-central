@@ -1,6 +1,7 @@
 import type { Chat } from '../types';
 import type { BrowserView } from './render';
 import { statusKey } from './statusFilter';
+import { chatProvider } from '../shared/provider';
 import { matchesTagQuery } from '../shared/tagQuery';
 import {
   matchesSearch,
@@ -33,7 +34,7 @@ export function filteredChats(view: BrowserView): Chat[] {
       !chat.archived &&
       (!scope || scope.has(chat.key)) &&
       (!view.project || chat.project === view.project) &&
-      (!view.source || chat.source === view.source) &&
+      (!view.source || chatProvider(chat.source) === view.source) &&
       !view.hiddenStatuses.includes(statusKey(chat.status)) &&
       matchesTagQuery(
         view.tagQuery,

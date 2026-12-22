@@ -42,6 +42,11 @@ describe('deriveStatus: one case per branch', () => {
     ).toBe('unknown');
   });
 
+  it('unknown: the only turn record of the chat is missing', () => {
+    expect(status({ unrecorded: true })).toBe('unknown');
+    expect(status({ unrecorded: false })).toBe('idle');
+  });
+
   it('a stale chat (last good read exists) keeps its status', () => {
     const health = {
       state: 'unreadable',

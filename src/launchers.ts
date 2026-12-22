@@ -38,36 +38,52 @@ const LaunchRecord = z.object({
   chat: z
     .object({
       key: ChatKey,
-      source: z.enum(['claude', 'codex', 'gemini']),
+      source: z.enum(['claude', 'claude-cli', 'codex', 'gemini']),
       nativeId: z.string(),
       title: z.string(),
       project: z.string(),
       status: z.string(),
       touchedAtMs: z.number(),
       href: z.string().nullable(),
+      // Kept here only for chats without a provider file of their own.
+      archived: z.boolean().optional(),
+      deleted: z.boolean().optional(),
     })
     .optional(),
   folder: z.string(),
   familyId: z.string().optional(),
   model: z.string().optional(),
   effort: z.string().optional(),
+  /** The mode the launcher reported for a Claude session, which a later turn of the chat also gets. */
+  permissionMode: z.string().optional(),
 });
 export type CreatedChat = z.infer<typeof LaunchRecord>;
 
 /** Reads only creation receipts owned by this server; no provider transcript files are read. */
-export async function readCreatedChats(
+export async function readLaunchRecords(
   config: CentralConfig,
-): Promise<CreatedChat[]> {
+): Promise<{ records: CreatedChat[]; unreadable: number }> {
   const files = (await readdir(config.dataDir)).filter((file) =>
     /^launch-[0-9a-f-]{36}\.json$/.test(file),
   );
-  return Promise.all(
+  const reads = await Promise.allSettled(
     files.map(async (file) =>
       LaunchRecord.parse(
         JSON.parse(await readFile(path.join(config.dataDir, file), 'utf8')),
       ),
     ),
   );
+  const records = reads.flatMap((read) =>
+    read.status === 'fulfilled' ? [read.value] : [],
+  );
+  return { records, unreadable: reads.length - records.length };
+}
+
+/** The readable creation receipts; the started Claude source reports unreadable ones as its failure. */
+export async function readCreatedChats(
+  config: CentralConfig,
+): Promise<CreatedChat[]> {
+  return (await readLaunchRecords(config)).records;
 }
 
 /** Gemini uses its existing CLI authentication and an explicit session id; arguments are never evaluated as shell text. */
@@ -162,7 +178,11 @@ function codexCommand(
   return [process.execPath, ...args];
 }
 
-/** Uses the existing Claude Desktop bootstrap/import command without assigning a role. */
+/**
+ * Starts a live Claude Code session through the session launcher without assigning a role. The
+ * request id is its task key, so a repeated request never starts a second session, and the launcher
+ * decides the permission mode.
+ */
 function claudeCommand(
   config: CentralConfig,
   request: CreateRequest,
@@ -180,6 +200,9 @@ function claudeCommand(
     request.folder,
     '-PromptFile',
     promptFile,
+    '-TaskKey',
+    request.requestId,
+    '-FromCommandCentral',
   ];
   if (request.title) args.push('-Name', request.title);
   args.push('-Model', request.model || 'default');
@@ -187,37 +210,67 @@ function claudeCommand(
   return ['powershell.exe', ...args];
 }
 
-/** Maps native launcher identities into metadata without storing the first answer. */
+/**
+ * The launcher also exits non-zero for a chat that is working but could not be confirmed on every
+ * surface. Its receipt, not the exit code, says whether the chat exists.
+ */
+function launcherReceipt(error: unknown): string {
+  const { stdout } = Object(error) as { stdout?: unknown };
+  if (typeof stdout === 'string' && stdout.trim()) return stdout;
+  throw error;
+}
+
+const CodexReceipt = z.object({ threadId: z.uuid() });
+const ClaudeReceipt = z
+  .object({
+    working: z.boolean(),
+    sessionId: z.uuid(),
+    launcherExitCode: z.number().optional(),
+    transcriptPermissionMode: z.string().nullish(),
+    requestedPermissionMode: z.string().nullish(),
+  })
+  // Exit code 5: the session has its assignment, but no answer was seen in time.
+  .refine((receipt) => receipt.working || receipt.launcherExitCode === 5);
+
+/**
+ * Maps native launcher identities into metadata without storing the receipt or an answer. A Claude
+ * session that may be running is listed although its start is unconfirmed, so it can be followed.
+ */
 async function launchDesktop(
   config: CentralConfig,
   request: CreateRequest,
   promptFile: string,
   run: Run,
-): Promise<Chat> {
+): Promise<Pick<CreatedChat, 'chat' | 'state' | 'permissionMode'>> {
   const [executable, ...args] =
     request.provider === 'codex'
       ? codexCommand(config, request, promptFile)
       : claudeCommand(config, request, promptFile);
-  const raw: unknown = JSON.parse(await run(executable!, args, request.folder));
-  const nativeId =
-    request.provider === 'codex'
-      ? z.object({ threadId: z.uuid() }).parse(raw).threadId
-      : z
-          .object({ imported: z.literal(true), desktopSessionId: z.string() })
-          .parse(raw).desktopSessionId;
-  const key = ChatKey.parse(`${request.provider}:${nativeId}`);
+  const codex = request.provider === 'codex';
+  const started = run(executable!, args, request.folder);
+  const raw: unknown = JSON.parse(
+    await (codex ? started : started.catch(launcherReceipt)),
+  );
+  const claude = codex ? null : ClaudeReceipt.parse(raw);
+  const nativeId = claude?.sessionId ?? CodexReceipt.parse(raw).threadId;
+  const source = codex ? 'codex' : 'claude-cli';
+  // Without an answer there is only the requested mode, which the launcher checked before the assignment.
+  const permissionMode =
+    claude?.transcriptPermissionMode ?? claude?.requestedPermissionMode;
   return {
-    key,
-    source: request.provider,
-    nativeId,
-    title: centralLabel(request.title || request.prompt).slice(0, 80),
-    project: centralLabel(path.basename(request.folder)),
-    status: 'unknown',
-    touchedAtMs: Date.now(),
-    href:
-      request.provider === 'codex'
-        ? `codex://threads/${nativeId}`
-        : `claude://resume?session=${nativeId.replace(/^local_/, '')}`,
+    state: !claude || claude.working ? 'created' : 'indeterminate',
+    ...(permissionMode ? { permissionMode } : {}),
+    chat: {
+      key: ChatKey.parse(`${source}:${nativeId}`),
+      source,
+      nativeId,
+      title: centralLabel(request.title || request.prompt).slice(0, 80),
+      project: centralLabel(path.basename(request.folder)),
+      status: 'unknown',
+      touchedAtMs: Date.now(),
+      // Opening the Claude session through a link would start a second process for it.
+      href: codex ? `codex://threads/${nativeId}` : null,
+    },
   };
 }
 
@@ -289,8 +342,12 @@ export async function createProviderChat(
     await writeFile(promptFile, request.prompt, 'utf8');
     if (request.provider === 'gemini') {
       record.chat = await launchGemini(config, request, run);
-    } else record.chat = await launchDesktop(config, request, promptFile, run);
-    record.state = 'created';
+      record.state = 'created';
+    } else
+      Object.assign(
+        record,
+        await launchDesktop(config, request, promptFile, run),
+      );
   } catch {
     record.state = 'indeterminate';
   } finally {

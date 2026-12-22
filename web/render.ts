@@ -1,7 +1,7 @@
 import { usageSummary } from './threadUsage';
 import type { Chat, Group, Snapshot, View } from '../types';
 import { control, text } from './dom';
-import { renderOpenButton } from './openChat';
+import { opensInReader, readerButton, renderOpenButton } from './openChat';
 import { chatCopyButton } from './copyChat';
 import { renderWorkspaceLayout } from './workspaceLayout';
 import { chatTagCell, renderTagManager } from './tags';
@@ -10,6 +10,7 @@ import { deliveryLabel } from './delivery';
 import { renderStatusFilter, STATUS_LABELS, statusKey } from './statusFilter';
 import type { TagQuery } from '../shared/tagQuery';
 import { filteredChats } from './chatFilter';
+import { providerName } from '../shared/provider';
 
 export type BrowserView = View & {
   search: string;
@@ -103,13 +104,19 @@ function renderSources(snapshot: Snapshot | null): void {
   const sources = control('#sources');
   sources.replaceChildren();
   for (const source of snapshot?.sources ?? []) {
+    // Sessions started here have a row only when there are any, or when they cannot be read.
+    if (
+      source.source === 'claude-cli' &&
+      source.ok &&
+      !snapshot?.chats.some((chat) => chat.source === 'claude-cli')
+    )
+      continue;
     const row = text(
       'div',
-      source.source === 'claude'
-        ? 'Claude'
-        : source.source === 'gemini'
-          ? 'Gemini'
-          : 'Codex',
+      // Both kinds of Claude chat have a row of their own here, so their names differ.
+      source.source === 'claude-cli'
+        ? 'Claude Code'
+        : providerName(source.source),
     );
     row.className = 'source';
     const status = text('span', source.ok ? 'Läst' : 'Oläsbar');
@@ -268,10 +275,7 @@ function chatRow(view: BrowserView, chat: Chat): HTMLTableRowElement {
   heading.className = 'chat-title';
   heading.title = chat.title;
   title.append(heading);
-  const project = text(
-    'div',
-    `${chat.source === 'claude' ? 'Claude' : chat.source === 'gemini' ? 'Gemini' : 'Codex'} · ${chat.project}`,
-  );
+  const project = text('div', `${providerName(chat.source)} · ${chat.project}`);
   project.className = 'chat-project';
   title.append(project);
   title.append(...usageSummary(chat));
@@ -335,16 +339,11 @@ function chatActions(view: BrowserView, chat: Chat): HTMLTableCellElement {
   open.dataset.action = 'open';
   open.dataset.key = chat.key;
   open.setAttribute('aria-label', `Öppna ${chat.title}`);
-  {
-    const read = text('button', 'Läs');
-    read.type = 'button';
-    read.className = 'read';
-    read.dataset.action = 'read';
-    read.dataset.key = chat.key;
-    read.setAttribute('aria-label', `Läs ${chat.title}`);
-    action.append(read);
-  }
-  if (chat.source === 'gemini') open.dataset.action = 'read';
+  const read = readerButton(chat.key, 'Läs');
+  read.className = 'read';
+  read.setAttribute('aria-label', `Läs ${chat.title}`);
+  action.append(read);
+  if (opensInReader(chat.source)) open.dataset.action = 'read';
   else renderOpenButton(open, chat, view);
   action.append(open);
   const family = view.snapshot?.groups.find(

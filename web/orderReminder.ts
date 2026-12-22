@@ -1,4 +1,5 @@
 import type { Order, OrderOwner, OrderReminder } from '../shared/orders';
+import { chatProvider } from '../shared/provider';
 import { api } from './transport';
 import { text } from './dom';
 import { orderDate, orderRequest } from './orderApi';
@@ -70,7 +71,7 @@ function modelChoices(owner: OrderOwner, status: HTMLElement) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         action: 'provider-models',
-        provider: owner.source,
+        provider: chatProvider(owner.source),
       }),
     });
     if (!response.ok) throw new Error('Modellkatalogen kunde inte läsas.');

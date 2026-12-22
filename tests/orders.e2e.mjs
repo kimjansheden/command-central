@@ -715,3 +715,46 @@ test('the register path copies in full and the arrow returns to the top', async 
     await fixture.close();
   }
 });
+
+test('an owner without an app link opens in the reading view over the orders', async () => {
+  const fixture = await openFixture();
+  const key = 'claude-cli:40000000-0000-4000-8000-000000000004';
+  fixture.data.chats.push({
+    ...fixture.data.chats[1],
+    key,
+    source: 'claude-cli',
+    nativeId: key.slice(11),
+    title: 'Example started owner',
+  });
+  fixture.data.conversations[key] = [
+    { id: 'a', kind: 'assistant', text: 'Example owner answer', atMs: 1000 },
+  ];
+  try {
+    const { page } = await ordersPage(fixture, (state) => {
+      Object.assign(state.owners[0], {
+        key,
+        source: 'claude-cli',
+        nativeId: key.slice(11),
+        title: 'Example started owner',
+        href: null,
+      });
+      for (const order of state.orders) order.owners = [key];
+    });
+    const first = page.locator('.order-card').first();
+    const reader = page.getByRole('dialog', { name: 'Example started owner' });
+    await openActions(first);
+    await first
+      .getByRole('button', { name: 'Öppna Example started owner', exact: true })
+      .click();
+    await reader.getByText('Example owner answer', { exact: true }).waitFor();
+    await reader.getByRole('button', { name: 'Stäng', exact: true }).click();
+    await first
+      .locator('.owner')
+      .getByRole('button', { name: 'Example started owner', exact: true })
+      .click();
+    await reader.waitFor();
+    assert.deepEqual(await page.evaluate(() => window.orderNativeOpens), []);
+  } finally {
+    await fixture.close();
+  }
+});

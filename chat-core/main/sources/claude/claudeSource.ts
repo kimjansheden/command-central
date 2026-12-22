@@ -13,11 +13,8 @@ import {
   type StatusThresholds,
 } from '../../../shared/contracts';
 import type { SourceLogger } from '../fs';
-import {
-  DEFAULT_PATH_OPTIONS,
-  normalizePath,
-  type PathOptions,
-} from '../paths';
+import { DEFAULT_PATH_OPTIONS, type PathOptions } from '../paths';
+import { claudeRawChat, recordedActivityMs } from './rawChat';
 import {
   parseClaudeSessionFile,
   type ClaudeSessionRecord,
@@ -25,6 +22,7 @@ import {
 import {
   readTranscriptTurnState,
   TranscriptLocator,
+  UNKNOWN_TURN,
   type TranscriptSignal,
 } from './transcriptTail';
 
@@ -44,10 +42,6 @@ const SETTLED: TranscriptSignal = {
   transcriptMtimeMs: null,
   lastEntryAtMs: null,
 };
-// The app records a turn's end within seconds of its last entry; an entry this much later was made outside the app.
-const OUTSIDE_TURN_MS = 60_000;
-// Activity this long after the last focus counts as unseen (clock/IO jitter).
-const UNREAD_GRACE_MS = 5_000;
 const SESSION_FILE = /^local_.+\.json$/;
 
 export interface ClaudeSourceDeps {
@@ -242,13 +236,7 @@ class ClaudeSource implements ChatSource {
       record.originCwd,
       record.cwd,
     ]);
-    if (transcript === null) {
-      return {
-        turnState: 'unknown',
-        transcriptMtimeMs: null,
-        lastEntryAtMs: null,
-      };
-    }
+    if (transcript === null) return UNKNOWN_TURN;
     return readTranscriptTurnState(
       this.fs,
       transcript,
@@ -263,54 +251,19 @@ class ClaudeSource implements ChatSource {
     locator: TranscriptLocator,
     tailErrors: string[],
   ): Promise<RawChat> {
-    const recordedAtMs = record.lastActivityAtMs ?? record.createdAtMs ?? 0;
     let signal: TranscriptSignal;
     try {
-      signal = await this.turnSignalFor(record, recordedAtMs, nowMs, locator);
+      signal = await this.turnSignalFor(
+        record,
+        recordedActivityMs(record),
+        nowMs,
+        locator,
+      );
     } catch (error) {
       tailErrors.push(describe(error));
-      signal = {
-        turnState: 'unknown',
-        transcriptMtimeMs: null,
-        lastEntryAtMs: null,
-      };
+      signal = UNKNOWN_TURN;
     }
-    // The transcript holds a later turn than the app recorded: that turn is the
-    // chat's latest activity, and the app's summary describes the turn before it.
-    const outsideTurn =
-      (signal.lastEntryAtMs ?? 0) > recordedAtMs + OUTSIDE_TURN_MS;
-    const touchedAtMs = outsideTurn ? signal.lastEntryAtMs! : recordedAtMs;
-    const unseenActivity =
-      (record.lastActivityAtMs !== null || outsideTurn) &&
-      touchedAtMs > (record.lastFocusedAtMs ?? 0) + UNREAD_GRACE_MS;
-    return {
-      key: `${SOURCE_ID}:${record.sessionId}` as ChatKey,
-      source: SOURCE_ID,
-      nativeId: record.sessionId,
-      cliSessionId: record.cliSessionId,
-      title: record.title,
-      ...(record.isArchived ? { archived: true } : {}),
-      // originCwd first so a worktree session attributes to its origin repo.
-      cwd: normalizePath(
-        record.originCwd || record.cwd || '',
-        this.pathOptions,
-      ),
-      createdAtMs: record.createdAtMs ?? touchedAtMs,
-      touchedAtMs,
-      codexProjectId: null,
-      codexProjectless: false,
-      signals: {
-        turnState: signal.turnState,
-        transcriptMtimeMs: signal.transcriptMtimeMs,
-        limitResetsAtMs: signal.limitResetsAtMs ?? null,
-        // A summary category describes the result, not whether the user must act.
-        needsAction:
-          record.hasNeedsAction &&
-          !outsideTurn &&
-          signal.turnState !== 'running',
-        unread: unseenActivity && signal.turnState !== 'running',
-      },
-    };
+    return claudeRawChat(SOURCE_ID, record, signal, this.pathOptions);
   }
 
   id = SOURCE_ID;

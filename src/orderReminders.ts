@@ -19,6 +19,8 @@ import { auditCentralMessage, deliverCentralMessage } from './transport';
 import { centralSources, claudeMailboxTarget } from './sources';
 import { readJsonProcess } from './jsonProcess';
 import { orderProvenance } from './orderEvidence';
+import { chatProvider } from '../shared/provider';
+import { claudeStartTurnArguments } from './claudeStarts';
 
 type ReminderInput = {
   requestId: string;
@@ -153,7 +155,7 @@ function ownerLines(orders: Order[], owners: OrderOwner[]): string[] {
       const who = !key
         ? 'Utan leveransansvarig'
         : owner
-          ? `${owner.title} (${owner.source} ${owner.nativeId})`
+          ? `${owner.title} (${chatProvider(owner.source)} ${owner.nativeId})`
           : key;
       const titles = list
         .map((order) => order.title.slice(0, 120))
@@ -183,7 +185,7 @@ async function validateReminderChoice(
 ) {
   if (!input.model && !input.effort) return;
   if (!owner.canOverride) throw new Error(owner.overrideReason);
-  const catalog = await readProviderCatalog(config, owner.source);
+  const catalog = await readProviderCatalog(config, chatProvider(owner.source));
   const model = catalog.models.find(
     (model) => model.id === (input.model ?? owner.model),
   );
@@ -225,12 +227,20 @@ export async function sendOrderReminder(
     );
     return { status: response.ok ? 'queued' : 'indeterminate' };
   }
-  const target = await claudeMailboxTarget(
-    centralSources(config),
-    owner.nativeId,
-  );
+  const started = owner.source === 'claude-cli';
+  const target = started
+    ? owner.nativeId
+    : await claudeMailboxTarget(centralSources(config), owner.nativeId);
   if (!target) throw new Error('Claude-chattens bridge-id saknas.');
-  const sent = await deliverCentralMessage(config, target, receipt.prompt!);
+  const sent = await deliverCentralMessage(
+    config,
+    target,
+    receipt.prompt!,
+    undefined,
+    undefined,
+    undefined,
+    started ? await claudeStartTurnArguments(config, target) : [],
+  );
   return {
     status:
       sent.status === 'delivered'

@@ -1,10 +1,11 @@
 import type { Chat } from '../types';
+import { chatProvider } from '../shared/provider';
 import { text } from './dom';
 
 /** Copies Claude's exact bridge target or Codex's validated deep link; missing bridge ids never fall back to Desktop ids. */
 export function chatCopyButton(chat: Chat): HTMLButtonElement | null {
   if (chat.source === 'gemini') return null;
-  const claude = chat.source === 'claude';
+  const claude = chatProvider(chat.source) === 'claude';
   const value = claude ? chat.cliSessionId : chat.href;
   const label = claude ? 'Kopiera id' : 'Kopiera länk';
   const button = text('button', label);

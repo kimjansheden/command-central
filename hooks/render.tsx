@@ -3,6 +3,7 @@ import { atom, update } from 'claude-code';
 import type { Elements, EngineInterface, PluginOptions } from 'claude-code';
 import type { Chat, View } from '../types';
 import { initialView } from '../shared/view';
+import { chatProvider } from '../shared/provider';
 import { perform } from './state';
 
 const view = atom(
@@ -112,7 +113,7 @@ function drawChat(
   return (
     <Box flexDirection="column">
       <Text>
-        {chat.title} · {chat.source} · {chat.project}
+        {chat.title} · {chatProvider(chat.source)} · {chat.project}
       </Text>
       <Text>
         {STATUS[chat.status] ?? 'Okänd'}

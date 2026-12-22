@@ -8,6 +8,7 @@ import {
 } from '../shared/orders';
 import { text } from './dom';
 import { orderDate, openOrderOwner } from './orderApi';
+import { opensInReader, readerButton } from './openChat';
 
 export const GROUP_ORDER = Object.keys(DELIVERY_GROUPS) as DeliveryGroup[];
 
@@ -98,6 +99,11 @@ export function chatButton(
   owner: OrderOwner | undefined,
   label: string,
 ): HTMLButtonElement | null {
+  if (owner && opensInReader(owner.source) && !owner.archived) {
+    const read = readerButton(owner.key, label);
+    read.className = 'link-button';
+    return read;
+  }
   if (!owner?.href || owner.archived) return null;
   const open = text('button', label);
   open.type = 'button';

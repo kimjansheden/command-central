@@ -16,6 +16,7 @@ import {
 } from './orderReport';
 import { originalChat, originalLinks } from './orderOriginals';
 import { text } from './dom';
+import { opensInReader, readerButton } from './openChat';
 import { orderDate, orderRequest, openOrderOwner } from './orderApi';
 import { editOrder } from './orderEditor';
 import { handoffButton } from './orderHandoff';
@@ -185,7 +186,9 @@ function orderAssignments(
   return order.owners.map((key) => {
     const panel = document.createElement('div');
     const owner = view.owners.find((owner) => owner.key === key);
-    if (owner?.href && !owner.archived) {
+    if (owner && opensInReader(owner.source) && !owner.archived) {
+      panel.append(readerButton(owner.key, `Öppna ${owner.title}`));
+    } else if (owner?.href && !owner.archived) {
       const link = text('button', `Öppna ${owner.title}`);
       link.type = 'button';
       const status = text('p', '');

@@ -1,6 +1,21 @@
 import './desktopBridge';
 import type { Chat } from '../types';
+import { text } from './dom';
 import type { BrowserView } from './render';
+
+/** These chats have no app link to follow, so "Öppna" shows them in the reading view. */
+export function opensInReader(source: Chat['source']): boolean {
+  return source === 'gemini' || source === 'claude-cli';
+}
+
+/** A button that shows one chat in the reading view, which handles the click itself. */
+export function readerButton(key: string, label: string): HTMLButtonElement {
+  const button = text('button', label);
+  button.type = 'button';
+  button.dataset.action = 'read';
+  button.dataset.key = key;
+  return button;
+}
 
 /** Archived Claude chats require native restoration. Navigation disables only the requested chat; source refreshes and mutations do not block it. */
 export function renderOpenButton(

@@ -14,6 +14,7 @@ import {
   validateChatSettings,
   type ChatSettings,
 } from './chatSettings';
+import { claudeStartTurnArguments } from './claudeStarts';
 import { applyDesktopSettings } from './desktopSettings';
 import { centralSnapshot, relatedChatGroups, centralChatLink } from './model';
 import { readProviderCatalog, validateProviderChoice } from './providerCatalog';
@@ -126,6 +127,21 @@ async function sendCentralRequest(
   return receipt;
 }
 
+/** What the bridge needs to know about the turn a message starts in this kind of chat. */
+async function turnArguments(
+  config: CentralConfig,
+  chatKey: string,
+  settings: ChatSettings,
+): Promise<string[]> {
+  if (chatKey.startsWith('codex:')) return codexTurnArguments(settings);
+  if (chatKey.startsWith('claude-cli:'))
+    return claudeStartTurnArguments(
+      config,
+      chatKey.slice('claude-cli:'.length),
+    );
+  return [];
+}
+
 /**
  * Gemini sessions resume through their CLI; native app sessions retain the existing signed bridge.
  * A Codex switch travels with the message. A Claude Desktop chat is switched first, and an
@@ -153,7 +169,7 @@ async function sendToTarget(
         : undefined,
       undefined,
       issueOperatorOrder?.(target, message),
-      chatKey.startsWith('codex:') ? codexTurnArguments(settings) : [],
+      await turnArguments(config, chatKey, settings),
     );
   const record = (await readCreatedChats(config)).find(
     (record) => record.chat?.key === target,
@@ -208,7 +224,7 @@ async function resolveTargets(
     const target =
       chat.source === 'gemini'
         ? chat.key
-        : chat.source === 'codex'
+        : chat.source === 'codex' || chat.source === 'claude-cli'
           ? chat.nativeId
           : await claudeMailboxTarget(sources, chat.nativeId);
     if (target) targets.set(chat.key, target);
@@ -219,10 +235,7 @@ async function resolveTargets(
 /** Reads provider stores and resolves native relationship families before any action selects a target. */
 async function readCentralState(config: CentralConfig) {
   const sources = centralSources(config);
-  const results = await readCentralSources(
-    [sources.codex, sources.claude],
-    config,
-  );
+  const results = await readCentralSources(sources.all, config);
   const snapshot = centralSnapshot(results, [], Date.now());
   const gemini = await readGeminiHistory(config);
   snapshot.chats.push(...gemini.chats);
@@ -232,6 +245,8 @@ async function readCentralState(config: CentralConfig) {
   snapshot.chats.push(
     ...created.flatMap((record) =>
       record.chat &&
+      // Its source lists it from the same record and knows when it has been deleted.
+      record.chat.source !== 'claude-cli' &&
       !known.has(record.chat.key) &&
       !lifecycle.deleteRequested.includes(record.chat.key)
         ? [record.chat]

@@ -7,7 +7,7 @@
 /** Nominal typing so ids of different kinds cannot be mixed up by accident. */
 export type Brand<T, B extends string> = T & { readonly __brand: B };
 
-/** Globally unique chat key: `<source>:<nativeId>`, e.g. `codex:01a1...` or `claude:local_...`. */
+/** Globally unique chat key: `<source>:<nativeId>`, e.g. `codex:01a1...`, `claude:local_...` or `claude-cli:<session id>`. */
 export type ChatKey = Brand<string, 'ChatKey'>;
 
 /**
@@ -23,7 +23,8 @@ export type ValidatedDeepLink = Brand<string, 'ValidatedDeepLink'>;
 /** Milliseconds since the Unix epoch. */
 export type EpochMs = number;
 
-export const CHAT_SOURCES = ['codex', 'claude'] as const;
+/** `claude` is Claude Desktop's own list; `claude-cli` is the Claude Code sessions the host application started. */
+export const CHAT_SOURCES = ['codex', 'claude', 'claude-cli'] as const;
 
 export type ChatSourceId = (typeof CHAT_SOURCES)[number];
 
@@ -104,6 +105,8 @@ export interface ChatSignals {
   readonly needsAction: boolean;
   /** The source's own unread marker (Codex electron unread list; Claude activity after last focus). */
   readonly unread: boolean;
+  /** Set when the chat's only turn record is missing or unreadable, so its state cannot be told. */
+  readonly unrecorded?: boolean;
 }
 
 export interface RawChat {

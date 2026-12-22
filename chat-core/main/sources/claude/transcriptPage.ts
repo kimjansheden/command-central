@@ -33,8 +33,9 @@ import {
 } from './transcriptTail';
 
 /**
- * Pages the conversation of one Claude Desktop Code chat: the session file
- * names the CLI transcript, which is read from its end.
+ * Pages the conversation of one Claude chat from its CLI transcript, which is
+ * read from its end. Claude Desktop's session file names the transcript of a
+ * Desktop chat.
  */
 
 const SAFE_DESKTOP_ID = /^local_[A-Za-z0-9-]{1,64}$/;
@@ -237,17 +238,17 @@ export async function findSessionFile(
   return null;
 }
 
-export interface ClaudeConversationDeps {
+export interface ClaudeTranscriptDeps {
   readonly fs: ReadOnlyFs;
-  readonly sessionRoots: readonly string[];
   readonly transcriptRoot: string;
   readonly nowMs: number;
 }
 
-/**
- * Reads the latest page, an older page or the lines appended since `after`.
- * Throws when the chat or its transcript cannot be found.
- */
+export interface ClaudeConversationDeps extends ClaudeTranscriptDeps {
+  readonly sessionRoots: readonly string[];
+}
+
+/** Pages a Desktop chat through its session file; throws when the chat or its transcript cannot be found. */
 export async function readClaudeConversation(
   deps: ClaudeConversationDeps,
   desktopId: string,
@@ -261,10 +262,29 @@ export async function readClaudeConversation(
   );
   if (sessionFile === null) throw new Error('Claude session not found');
   const record = parseClaudeSessionFile(await deps.fs.readText(sessionFile));
+  return readClaudeTranscript(
+    deps,
+    record.cliSessionId,
+    [record.originCwd, record.cwd],
+    cursor,
+  );
+}
+
+/**
+ * Reads the latest page, an older page or the lines appended since `after` of
+ * one CLI session, looked up first in the folders named after `cwds`. Throws
+ * when its transcript cannot be found.
+ */
+export async function readClaudeTranscript(
+  deps: ClaudeTranscriptDeps,
+  cliSessionId: string | null,
+  cwds: readonly (string | null)[],
+  cursor: ConversationCursor,
+): Promise<ConversationPage> {
   const transcript = await new TranscriptLocator(
     deps.fs,
     deps.transcriptRoot,
-  ).locate(record.cliSessionId, [record.originCwd, record.cwd]);
+  ).locate(cliSessionId, cwds);
   if (transcript === null) throw new Error('Claude transcript not found');
   const after = parseCursor(cursor.after, 'b');
   if (after !== null) {

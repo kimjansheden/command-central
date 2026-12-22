@@ -18,7 +18,8 @@ export type ThreadUsage = {
 export type Chat = {
   usage?: ThreadUsage;
   key: string;
-  source: 'codex' | 'claude' | 'gemini';
+  /** `claude-cli` is a Claude Code session Command Central started; `claude` is one from Claude Desktop's list. */
+  source: 'codex' | 'claude' | 'claude-cli' | 'gemini';
   nativeId: string;
   /** Claude's message-bridge target, separate from its Desktop presentation id. */
   cliSessionId?: string | null;
@@ -193,7 +194,7 @@ export type Snapshot = {
   tagColors?: Record<string, string>;
   receipts: Receipt[];
   sources: {
-    source: 'codex' | 'claude' | 'gemini';
+    source: Chat['source'];
     ok: boolean;
     readAtMs: number | null;
   }[];

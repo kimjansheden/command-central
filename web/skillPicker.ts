@@ -1,4 +1,4 @@
-import type { Chat } from '../types';
+import type { Provider } from '../shared/provider';
 import { control, text } from './dom';
 import { api } from './transport';
 
@@ -9,7 +9,6 @@ import { api } from './transport';
  */
 
 type Skill = { name: string; description: string };
-type Provider = Chat['source'];
 
 /** A slash that starts a word, and the letters typed after it, up to the caret. */
 const FRAGMENT = /(^|\s)\/([\w:.-]*)$/;

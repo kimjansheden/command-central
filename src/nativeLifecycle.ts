@@ -6,6 +6,7 @@ import { z } from 'zod';
 import type { Chat } from '../types';
 import type { CentralConfig } from './config';
 import { centralSources } from './sources';
+import { changeClaudeStart, claudeStart } from './claudeStarts';
 import { updateNativeMetadata } from './nativeRename';
 import { geminiSessionFiles } from './geminiHistory';
 import { geminiHistoryHomes } from './geminiRuntime';
@@ -110,26 +111,33 @@ async function manageCodex(
   }
 }
 
-/** The Desktop metadata file of a Claude chat and its located CLI transcript, if any. */
+/** The Desktop metadata file of a Claude chat, null for a session started here, and its located CLI transcript, if any. */
 export async function claudeChatFiles(
   config: CentralConfig,
   chat: Chat,
-): Promise<{ session: string; transcript: string | null }> {
+): Promise<{ session: string | null; transcript: string | null }> {
   const sources = centralSources(config);
+  const locator = new TranscriptLocator(
+    sources.fs,
+    config.claudeTranscriptRoot,
+  );
+  if (chat.source === 'claude-cli') {
+    const { folder } = await claudeStart(config, chat.nativeId);
+    return {
+      session: null,
+      transcript: await locator.locate(chat.nativeId, [folder]),
+    };
+  }
   const session = sources.claude.sessionFileOf(chat.nativeId);
   if (!session) throw new Error('Claude session unavailable');
   const metadata = parseClaudeSessionFile(await readFile(session, 'utf8'));
   if (metadata.sessionId !== chat.nativeId)
     throw new Error('Native identity changed');
-  const locator = new TranscriptLocator(
-    sources.fs,
-    config.claudeTranscriptRoot,
-  );
   const transcript = await locator.locate(metadata.cliSessionId, [
     metadata.originCwd,
     metadata.cwd,
   ]);
-  return { session, transcript: transcript ?? null };
+  return { session, transcript };
 }
 
 /** Claude's Desktop metadata controls archival. Deletion removes the selected metadata and its located CLI transcript. */
@@ -150,8 +158,29 @@ async function manageClaude(
   }
   const { session, transcript } = await claudeChatFiles(config, chat);
   await deleteNativeFiles(
-    [...(transcript ? [transcript] : []), session],
+    [transcript, session].filter((file) => file !== null),
     [...config.claudeSessionRoots, config.claudeTranscriptRoot],
+  );
+  return 'completed';
+}
+
+/** A session started here is archived and marked deleted in its launch record, the latter only once its transcript is gone. */
+async function manageStartedClaude(
+  config: CentralConfig,
+  chat: Chat,
+  operation: LifecycleOperation,
+): Promise<NativeLifecycleStatus> {
+  if (operation === 'delete') {
+    const { transcript } = await claudeChatFiles(config, chat);
+    if (transcript)
+      await deleteNativeFiles([transcript], [config.claudeTranscriptRoot]);
+  }
+  await changeClaudeStart(
+    config,
+    chat.nativeId,
+    operation === 'delete'
+      ? { deleted: true }
+      : { archived: operation === 'archive' },
   );
   return 'completed';
 }
@@ -166,6 +195,8 @@ export async function manageNativeChat(
     throw new Error('Wait for the active turn to finish');
   if (chat.source === 'codex') return manageCodex(config, chat, operation);
   if (chat.source === 'claude') return manageClaude(config, chat, operation);
+  if (chat.source === 'claude-cli')
+    return manageStartedClaude(config, chat, operation);
   if (operation !== 'delete') return 'unsupported';
   const files = await geminiSessionFiles(config, chat.nativeId);
   const roots = await geminiHistoryHomes(config);

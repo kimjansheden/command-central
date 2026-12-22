@@ -5,6 +5,7 @@ import { z } from 'zod';
 import type { CentralConfig } from './config';
 import type { Chat } from '../types';
 import { centralSources } from './sources';
+import { changeClaudeStart } from './claudeStarts';
 import { geminiSession } from './geminiHistory';
 import { readCodexTitles } from './codexTitles';
 import { readJsonProcess } from './jsonProcess';
@@ -36,7 +37,10 @@ export async function updateNativeMetadata(
     throw new Error('Native title not confirmed');
 }
 
-/** Codex uses its running Desktop API; Claude and Gemini update their enumerated native metadata while idle. */
+/**
+ * Codex uses its running Desktop API; Claude and Gemini update their enumerated native metadata while
+ * idle. A Claude session started here has no such file, so its launch record is updated under the same rule.
+ */
 export async function renameNativeChat(
   config: CentralConfig,
   chat: Chat,
@@ -68,6 +72,8 @@ export async function renameNativeChat(
   }
   if (chat.status === 'working')
     throw new Error('Wait for the active turn to finish');
+  if (chat.source === 'claude-cli')
+    return changeClaudeStart(config, chat.nativeId, { title });
   if (chat.source === 'claude') {
     const file = centralSources(config).claude.sessionFileOf(chat.nativeId);
     if (!file) throw new Error('Claude session unavailable');
