@@ -283,8 +283,18 @@ test('the reading view renders Markdown safely and sends attached files', async 
     assert.equal(await reader.locator('.reader-text img').count(), 0);
     assert.equal(await page.evaluate(() => window.injected), undefined);
 
-    // On a narrow screen a table keeps its columns and scrolls sideways inside the message.
+    // On a narrow screen the reply buttons stand side by side inside the view.
     await page.setViewportSize({ width: 375, height: 812 });
+    const attach = await reader.locator('#reader-attach').boundingBox();
+    const send = await reader.locator('#reader-send').boundingBox();
+    assert.ok(send.x >= attach.x + attach.width, 'the buttons do not overlap');
+    assert.ok(
+      send.x + send.width <= 375,
+      `Skicka svar ends at ${send.x + send.width}px`,
+    );
+    assert.equal(Math.round(send.y), Math.round(attach.y));
+
+    // A table keeps its columns there and scrolls sideways inside the message.
     const scroll = reader.locator('.reader-table');
     const header = scroll.locator('th').first();
     const before = await header.evaluate(

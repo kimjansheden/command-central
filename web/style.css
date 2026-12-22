@@ -1264,7 +1264,8 @@ dialog.reader textarea {
   align-items: center;
   gap: 12px;
 }
-.reader-actions p {
+.reader-actions p,
+.reader-actions .primary {
   margin: 0;
 }
 .reader-skills {
@@ -1551,6 +1552,7 @@ details[open] > summary > .reader-icon {
   #reader-send,
   #reader-attach {
     flex: none;
+    width: auto;
     padding: 7px 12px;
   }
   #reader-receipt {
