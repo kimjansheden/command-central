@@ -28,7 +28,7 @@ const INJECTED = [
   /^<(system-reminder|environment_context|user_instructions|permissions|turn_aborted|command-|local-command|task-notification)/,
   /^# AGENTS\.md instructions/,
   // The prompt the bridge gives a turn it starts in a sleeping chat; the message itself follows through a hook.
-  /^Claude Channel Bridge has pending (?:external-agent )?messages\./,
+  /^(?:Claude|Agent) Channel Bridge has pending (?:external-agent )?messages\./,
 ];
 
 /** The sender name the bridge gives the human; Command Central sends as this role. */
@@ -40,6 +40,9 @@ const BRIDGE_HEADER =
 const BRIDGE_END = /\n\s*\n\[(?:Roles|Bridge boundary):|<\/input>/;
 // The body the bridge delivers for a message that the wake prompt already shows.
 const SHOWN_BODY = '(message text shown in the prompt above)';
+// Claude Desktop records the wake text of the bridge's FileChanged hook inside a task notification.
+const DESKTOP_WAKE =
+  /^<task-notification>[\s\S]*?Stop hook blocking error from command "FileChanged": ([\s\S]*?)\s*(?:<\/system-reminder>)?$/;
 
 // Argument names that usually say what a call is about, in order of preference.
 const TITLE_KEYS = [
@@ -62,11 +65,17 @@ function clip(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max)}…` : text;
 }
 
+/** A Desktop wake notification as the operator's bridge messages in it; any other notification stays injected context. */
+function unwrapDesktopWake(block: string): string {
+  const wake = DESKTOP_WAKE.exec(block);
+  return wake ? operatorMessages(wake[1] ?? '').join('\n\n') : block;
+}
+
 /** Joins the text blocks the user or model wrote; injected context is dropped. */
 export function messageText(blocks: readonly string[]): string {
   return clip(
     blocks
-      .map((block) => block.trim())
+      .map((block) => unwrapDesktopWake(block.trim()))
       .filter((block) => block && !INJECTED.some((rule) => rule.test(block)))
       .join('\n\n')
       // Runs of empty lines read as one paragraph break, as in the apps.

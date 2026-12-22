@@ -179,7 +179,7 @@ describe('text helpers', () => {
         '  Hello  ',
         '<system-reminder>synthetic</system-reminder>',
         'Claude Channel Bridge has pending external-agent messages. Continue to a synchronous tool or stop boundary to receive them exactly once.',
-        'Claude Channel Bridge has pending messages. Continue to a synchronous tool or stop boundary to receive their content and provenance exactly once.',
+        'Agent Channel Bridge has pending messages. Continue to a synchronous tool or stop boundary to receive their content and provenance exactly once.',
         'Second block',
       ]),
     ).toBe('Hello\n\nSecond block');

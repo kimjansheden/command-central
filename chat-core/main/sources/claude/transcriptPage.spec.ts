@@ -207,6 +207,49 @@ describe('claudeTranscriptEntries', () => {
       { kind: 'user', text: fromAgent },
     ]);
   });
+
+  // The shape Claude Desktop records when the bridge's FileChanged hook wakes an idle chat:
+  // the wake text inside a task notification, then hook context with only a placeholder body.
+  const desktopWake = (wakeText: string, command = 'FileChanged') =>
+    entry(
+      'user',
+      `<task-notification>\n<summary>Stop hook feedback</summary>\n</task-notification>\n<system-reminder>\nStop hook blocking error from command "${command}": ${wakeText}\n</system-reminder>`,
+      { origin: { kind: 'task-notification', producer: 'session-task' } },
+    );
+  const wakeHeader = (sender: string) =>
+    `[bridge message 00000000-0000-4000-8000-000000000003] From: ${sender} (synthetic.address) → To: Assistant\n`;
+
+  it("shows the operator's message from a Desktop wake notification exactly once", () => {
+    const body = 'Synthetic order\n\nAttached files:\n- C:\\Example\\a.jpg';
+    const placeholderHook = {
+      type: 'attachment',
+      uuid: 'hook-wake',
+      timestamp: AT,
+      attachment: {
+        type: 'hook_additional_context',
+        content: [
+          `${wakeHeader('Commander-in-Chief')}(message text shown in the prompt above)\n\n[Roles: synthetic.]`,
+        ],
+      },
+    };
+    const shown = [
+      desktopWake(`${wakeHeader('Commander-in-Chief')}${body}\n`),
+      placeholderHook,
+    ].flatMap((line, offset) => claudeTranscriptEntries(line, offset));
+    expect(shown).toMatchObject([{ kind: 'user', text: body }]);
+  });
+
+  it('keeps other task notifications and agent wakes hidden', () => {
+    for (const line of [
+      desktopWake(`${wakeHeader('Synthetic agent')}Agent note\n`),
+      desktopWake(`${wakeHeader('Commander-in-Chief')}Order\n`, 'Other'),
+      entry(
+        'user',
+        '<task-notification>\n<summary>Background task finished</summary>\n</task-notification>',
+      ),
+    ])
+      expect(claudeTranscriptEntries(line, 0)).toEqual([]);
+  });
 });
 
 describe('readClaudeConversation', () => {
