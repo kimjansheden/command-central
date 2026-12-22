@@ -1,38 +1,17 @@
-import { DatabaseSync } from 'node:sqlite';
-import path from 'node:path';
+import { readCodexSettings, type StoredChatSettings } from './chatSettings';
 import type { CentralConfig } from './config';
 import { centralSnapshot } from './model';
 import { centralSources, readCentralSources } from './sources';
 import type { OrderOwner } from '../shared/orders';
 
-/** Reads stored native settings, not proof of a running turn's effective model. */
-export function codexOrderSettings(
+/** Stored native settings, not proof of a running turn's effective model; empty when they cannot be read. */
+function codexOrderSettings(
   config: CentralConfig,
-): Map<string, { model: string | null; effort: string | null }> {
-  let db: DatabaseSync | undefined;
+): Map<string, StoredChatSettings> {
   try {
-    db = new DatabaseSync(path.join(config.codexHome, 'state_5.sqlite'), {
-      readOnly: true,
-    });
-    return new Map(
-      db
-        .prepare('SELECT id, model, reasoning_effort FROM threads')
-        .all()
-        .map((row) => [
-          String(row['id']),
-          {
-            model: typeof row['model'] === 'string' ? row['model'] : null,
-            effort:
-              typeof row['reasoning_effort'] === 'string'
-                ? row['reasoning_effort']
-                : null,
-          },
-        ]),
-    );
+    return readCodexSettings(config);
   } catch {
     return new Map();
-  } finally {
-    db?.close();
   }
 }
 

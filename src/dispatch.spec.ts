@@ -2,7 +2,9 @@ import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import type { CentralConfig } from './config';
+import { readChatSettings, validateChatSettings } from './chatSettings';
+import { CentralRequestSchema, type CentralConfig } from './config';
+import { applyDesktopSettings } from './desktopSettings';
 import { dispatchCentral } from './dispatch';
 import {
   auditCentralMessage,
@@ -53,6 +55,14 @@ vi.mock('./sources', () => ({
     },
   ],
 }));
+vi.mock('./chatSettings', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./chatSettings')>()),
+  readChatSettings: vi.fn(),
+  validateChatSettings: vi.fn((_config, _chatKey, settings) =>
+    Promise.resolve(settings),
+  ),
+}));
+vi.mock('./desktopSettings', () => ({ applyDesktopSettings: vi.fn() }));
 vi.mock('./transport', () => ({
   auditCentralMessage: vi.fn(),
   deliverCentralMessage: vi.fn(),
@@ -177,6 +187,7 @@ it('keeps a queued Claude receipt when the same send is retried', async () => {
     claudeNativeId,
     undefined,
     undefined,
+    [],
   );
   expect(openCentralLink).not.toHaveBeenCalled();
 });
@@ -216,4 +227,124 @@ it('records an uncertain outcome after a transport error and never retries it au
   expect(JSON.stringify(first)).toContain('indeterminate');
   await dispatchCentral(config, request);
   expect(deliverCentralMessage).toHaveBeenCalledTimes(1);
+});
+
+const receiptFiles = async () =>
+  (await readdir(config.dataDir)).filter((file) => file.startsWith('receipt-'));
+
+it('reads stored chat settings while the collection lock is held', async () => {
+  const stored = { model: 'synthetic-large', effort: 'high' };
+  vi.mocked(readChatSettings).mockResolvedValue(stored);
+  await withCentralLock(config, async () => {
+    expect(
+      await dispatchCentral(config, {
+        action: 'chat-settings',
+        chatKey: claudeKey,
+      }),
+    ).toEqual(stored);
+  });
+  expect(readChatSettings).toHaveBeenCalledExactlyOnceWith(config, claudeKey);
+});
+
+it('sends a reply without a choice with no settings and no check', async () => {
+  await dispatchCentral(config, request);
+  expect(validateChatSettings).not.toHaveBeenCalled();
+  expect(applyDesktopSettings).not.toHaveBeenCalled();
+  expect(vi.mocked(deliverCentralMessage).mock.calls[0]?.[6]).toEqual([]);
+});
+
+it('sends a Codex switch with the reply itself', async () => {
+  const settings = { model: 'synthetic-small', effort: 'low' };
+  await dispatchCentral(config, { ...request, ...settings });
+  expect(validateChatSettings).toHaveBeenCalledExactlyOnceWith(
+    config,
+    request.chatKeys[0],
+    settings,
+  );
+  expect(applyDesktopSettings).not.toHaveBeenCalled();
+  expect(vi.mocked(deliverCentralMessage).mock.calls[0]?.[6]).toEqual([
+    '--model',
+    'synthetic-small',
+    '--thinking',
+    'low',
+  ]);
+});
+
+it('refuses an unavailable choice before anything is recorded, switched or sent', async () => {
+  vi.mocked(validateChatSettings).mockRejectedValue(
+    new Error('Model or effort unavailable'),
+  );
+  for (const chatKey of [request.chatKeys[0]!, claudeKey])
+    await expect(
+      dispatchCentral(config, {
+        ...request,
+        chatKeys: [chatKey],
+        effort: 'xhigh',
+      }),
+    ).rejects.toThrow('Model or effort unavailable');
+  expect(applyDesktopSettings).not.toHaveBeenCalled();
+  expect(deliverCentralMessage).not.toHaveBeenCalled();
+  expect(await receiptFiles()).toEqual([]);
+});
+
+it('switches a Claude Desktop chat before its reply and gives the bridge no settings', async () => {
+  const settings = { model: 'synthetic-small', effort: 'low' };
+  vi.mocked(applyDesktopSettings).mockImplementation(() => {
+    expect(deliverCentralMessage).not.toHaveBeenCalled();
+    return Promise.resolve(null);
+  });
+  await dispatchCentral(config, {
+    ...request,
+    chatKeys: [claudeKey],
+    ...settings,
+  });
+  expect(applyDesktopSettings).toHaveBeenCalledExactlyOnceWith(
+    config,
+    claudeKey,
+    settings,
+  );
+  expect(vi.mocked(deliverCentralMessage).mock.calls[0]?.[6]).toEqual([]);
+});
+
+it('switches to the model id the provider stores, not the alias that was chosen', async () => {
+  const stored = { model: 'synthetic-small-1', effort: undefined };
+  vi.mocked(validateChatSettings).mockResolvedValue(stored);
+  vi.mocked(applyDesktopSettings).mockResolvedValue(null);
+  await dispatchCentral(config, {
+    ...request,
+    chatKeys: [claudeKey],
+    model: 'small',
+  });
+  expect(applyDesktopSettings).toHaveBeenCalledExactlyOnceWith(
+    config,
+    claudeKey,
+    stored,
+  );
+});
+
+it('blocks the reply with the reason when Claude Desktop was not switched', async () => {
+  vi.mocked(applyDesktopSettings).mockResolvedValue('Synthetic reason');
+  const send = { ...request, chatKeys: [claudeKey], effort: 'low' };
+  const result = await dispatchCentral(config, send);
+  expect(result).toMatchObject({
+    results: [
+      { key: claudeKey, status: 'blocked', reason: 'Synthetic reason' },
+    ],
+  });
+  expect(deliverCentralMessage).not.toHaveBeenCalled();
+  // The recorded receipt answers a retried request, with its reason and without another switch.
+  expect(await dispatchCentral(config, send)).toEqual(result);
+  expect(applyDesktopSettings).toHaveBeenCalledTimes(1);
+});
+
+it('accepts a choice for exactly one recipient', () => {
+  const accepts = (chatKeys: string[], choice: object) =>
+    CentralRequestSchema.safeParse({ ...request, chatKeys, ...choice }).success;
+  const several = [request.chatKeys[0]!, claudeKey];
+  expect(accepts([claudeKey], { model: 'synthetic', effort: 'low' })).toBe(
+    true,
+  );
+  expect(accepts(several, {})).toBe(true);
+  expect(accepts(several, { model: 'synthetic' })).toBe(false);
+  expect(accepts(several, { effort: 'low' })).toBe(false);
 });

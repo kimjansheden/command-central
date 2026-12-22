@@ -24,6 +24,13 @@ import {
   uploadFiles,
   wireAttachments,
 } from './attachments';
+import {
+  chosenSettings,
+  clearReaderSettings,
+  readerSettingsIssue,
+  renderReaderSettings,
+  type ReaderChoice,
+} from './readerSettings';
 
 /**
  * The reading view: one chat's recent messages and the agent's activity
@@ -39,6 +46,8 @@ const REPLY_FOLLOW_MS = 60_000;
 
 type Reader = {
   chatKey: string;
+  /** How many times the view has been opened. */
+  opened: number;
   items: ConversationItem[];
   before: string | null;
   after: string | null;
@@ -46,8 +55,8 @@ type Reader = {
   loading: boolean;
   error: string;
   replyId: string;
-  /** The text of the last send, removed with its files once its receipt is read; null when none is pending. */
-  sent: string | null;
+  /** What the last send carried, removed from the reply box once its receipt is read; null when none is pending. */
+  sent: { message: string; settings: ReaderChoice } | null;
   /** Until when the view reads on for the turn a reply starts; 0 when no reply is followed. */
   followUntil: number;
   /** Upload progress while the reply's files are uploaded, or empty. */
@@ -61,6 +70,7 @@ type Reader = {
 
 const reader: Reader = {
   chatKey: '',
+  opened: 0,
   items: [],
   before: null,
   after: null,
@@ -460,16 +470,24 @@ function renderReply(view: BrowserView, chat: Chat | undefined): void {
       result &&
       ['delivered', 'pending', 'accepted'].includes(result.status)
     ) {
-      if (reply.value === reader.sent) reply.value = '';
+      if (reply.value === reader.sent.message) reply.value = '';
       clearFiles();
+      clearReaderSettings(reader.sent.settings);
     }
     reader.sent = null;
   }
+  // A provider can store new settings when a reply is delivered and when a turn starts or ends.
+  renderReaderSettings(
+    chat,
+    `${reader.opened}|${reader.running}|${result?.status ?? ''}`,
+    () => renderReader(view),
+  );
   const busy = view.busy || !!reader.uploading;
   send.disabled =
     busy ||
     !chat ||
     !!chat.replyUnavailableReason ||
+    !!readerSettingsIssue() ||
     (!reply.value.trim() && chosenFiles().length === 0);
   control<HTMLButtonElement>('#reader-attach').disabled =
     busy || !chat || !!chat.replyUnavailableReason;
@@ -489,7 +507,7 @@ function renderReply(view: BrowserView, chat: Chat | undefined): void {
   setText(
     control('#reader-receipt'),
     lastResult
-      ? `Leveranskvitto: ${deliveryLabel(lastResult.status)}`
+      ? `Leveranskvitto: ${deliveryLabel(lastResult.status, lastResult.reason)}`
       : reader.replyId
         ? 'Leveranskvitto: Inväntar svar från servern'
         : (chat?.replyUnavailableReason ?? ''),
@@ -624,6 +642,7 @@ export function wireReader(
       reply.value = '';
       clearFiles();
     }
+    reader.opened += 1;
     dialog.showModal();
     void load(view, false);
   });
@@ -666,6 +685,7 @@ export function wireReader(
   control<HTMLButtonElement>('#reader-send').onclick = async () => {
     const message = reply.value;
     if (!message.trim() && chosenFiles().length === 0) return;
+    const settings = chosenSettings();
     let attachments: string[] = [];
     try {
       attachments = await uploadFiles((done, total) => {
@@ -680,13 +700,14 @@ export function wireReader(
       renderReader(view);
     }
     reader.replyId = crypto.randomUUID();
-    reader.sent = message;
+    reader.sent = { message, settings };
     await act({
       action: 'send',
       requestId: reader.replyId,
       chatKeys: [reader.chatKey],
       message,
       ...(attachments.length ? { attachments } : {}),
+      ...settings,
     });
     reader.followUntil = Date.now() + REPLY_FOLLOW_MS;
     renderReader(view);

@@ -45,6 +45,7 @@ export const REMOTE_ACTIONS: ReadonlySet<CentralRequest['action']> = new Set([
   'image',
   'provider-skills',
   'provider-models',
+  'chat-settings',
   'create-chat',
   'send',
   'create-tag',

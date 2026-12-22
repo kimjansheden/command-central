@@ -71,6 +71,8 @@ export const ReceiptSchema = z.object({
         'blocked',
       ]),
       id: z.string().optional(),
+      /** Why nothing was sent, in the operator's words. */
+      reason: z.string().max(300).optional(),
     }),
   ),
 });

@@ -666,6 +666,21 @@
         hidden
       ></ul>
       <p id="reader-attachment-notice" class="notice" role="status" hidden></p>
+      <div id="reader-settings" class="reader-settings" hidden>
+        <label for="reader-model">Modell</label>
+        <select
+          id="reader-model"
+          aria-label="Modell för chatten"
+          aria-describedby="reader-settings-status"
+        ></select>
+        <label for="reader-effort">Thinking effort</label>
+        <select
+          id="reader-effort"
+          aria-label="Thinking effort för chatten"
+          aria-describedby="reader-settings-status"
+        ></select>
+        <p id="reader-settings-status" class="hint" role="status" hidden></p>
+      </div>
       <div class="reader-actions">
         <button id="reader-attach" type="button">Bifoga</button>
         <button id="reader-send" class="primary" type="button" disabled>

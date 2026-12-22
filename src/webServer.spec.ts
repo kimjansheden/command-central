@@ -331,6 +331,10 @@ it('reads a conversation page while a snapshot read is still pending', async () 
 it.each<CentralRequest>([
   { action: 'open', chatKey: 'codex:10000000-0000-4000-8000-000000000001' },
   {
+    action: 'chat-settings',
+    chatKey: 'codex:10000000-0000-4000-8000-000000000001',
+  },
+  {
     action: 'lifecycle-progress',
     requestId: '10000000-0000-4000-8000-000000000002',
   },

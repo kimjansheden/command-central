@@ -1246,6 +1246,19 @@ dialog.reader[open] {
 dialog.reader textarea {
   min-height: 90px;
 }
+.reader-settings {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 6px 10px;
+}
+.reader-settings select {
+  padding: 7px 9px;
+}
+.reader-settings .hint {
+  grid-column: 1 / -1;
+  margin: 0;
+}
 .reader-actions {
   display: flex;
   align-items: center;
@@ -1524,6 +1537,13 @@ details[open] > summary > .reader-icon {
     height: 56px;
     line-height: 1.4;
     padding: 7px 9px;
+  }
+  /* One choice per row, so the model and level a chat keeps stay readable. */
+  .reader-settings {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .reader-settings select {
+    padding: 5px 9px;
   }
   .reader-actions {
     gap: 8px;

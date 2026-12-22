@@ -218,7 +218,7 @@ export function claudeTranscriptEntries(
 }
 
 /** Finds `<root>/<account>/<org>/<desktopId>.json` by stat, without reading other session files. */
-async function findSessionFile(
+export async function findSessionFile(
   fs: ReadOnlyFs,
   sessionRoots: readonly string[],
   desktopId: string,

@@ -15,6 +15,8 @@ const Model = z.object({
   id: z.string().min(1),
   label: z.string(),
   efforts: z.array(z.string()),
+  /** The full model id the entry stands for, when the provider lists an alias. */
+  resolvesTo: z.string().optional(),
 });
 export const ProviderCatalog = z.object({
   models: z.array(Model),
@@ -60,6 +62,7 @@ export function claudeCatalog(value: unknown): z.infer<typeof ProviderCatalog> {
         z.object({
           value: z.string(),
           displayName: z.string(),
+          resolvedModel: z.string().optional(),
           supportedEffortLevels: z.array(z.string()).optional(),
         }),
       ),
@@ -75,6 +78,9 @@ export function claudeCatalog(value: unknown): z.infer<typeof ProviderCatalog> {
       id: model.value,
       label: model.displayName,
       efforts: model.supportedEffortLevels ?? [],
+      ...(model.resolvedModel && model.resolvedModel !== model.value
+        ? { resolvesTo: model.resolvedModel }
+        : {}),
     })),
   };
 }
@@ -209,10 +215,9 @@ export function readProviderCatalog(
 }
 
 /** Pins an effort-only request to the declared default; unknown or incompatible defaults never discard effort. */
-export function resolveProviderChoice(
-  catalog: z.infer<typeof ProviderCatalog>,
-  request: Extract<CentralRequest, { action: 'create-chat' }>,
-) {
+export function resolveProviderChoice<
+  T extends { model?: string | undefined; effort?: string | undefined },
+>(catalog: z.infer<typeof ProviderCatalog>, request: T): T {
   if (!request.model && !request.effort) return request;
   const id = request.model || catalog.defaultModel;
   const model = catalog.models.find((entry) => entry.id === id);

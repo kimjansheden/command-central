@@ -8,7 +8,8 @@ const DELIVERY: Record<string, string> = {
   blocked: 'Mottagaren är inte tillgänglig',
 };
 
-/** The operator-facing name of a recorded delivery outcome. */
-export function deliveryLabel(status: string): string {
+/** The operator-facing name of a recorded delivery outcome; a recorded reason says why nothing was sent. */
+export function deliveryLabel(status: string, reason?: string): string {
+  if (reason) return `Inget skickades. ${reason}`;
   return DELIVERY[status] ?? 'Okänt utfall';
 }

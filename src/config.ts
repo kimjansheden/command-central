@@ -69,6 +69,8 @@ const CentralConfigSchema = z
     bridgeRoot: absolutePath.optional(),
     auditScript: absolutePath.optional(),
     skillsRoot: absolutePath.optional(),
+    /** Names the Claude Desktop operator chat; defaults to `~/.command-chain/desktop-operator.json`. */
+    desktopOperatorFile: absolutePath.optional(),
     codexCallerThreadId: z.uuid().optional(),
     orderClassifierCommand: z.array(z.string().min(1)).min(1).optional(),
     geminiCommand: z.array(z.string().min(1)).min(1).optional(),
@@ -175,6 +177,12 @@ export const DashboardLayoutSchema = z.object({
   /** Chat search also covers message content. */
   searchMessages: z.boolean(),
 });
+
+/** A requested model and reasoning level; the provider's catalog decides whether they are offered. */
+const SettingsChoice = {
+  model: z.string().min(1).max(100).optional(),
+  effort: z.string().min(1).max(32).optional(),
+};
 
 export const CentralRequestSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('orders'), command: OrderCommand }),
@@ -291,9 +299,9 @@ export const CentralRequestSchema = z.discriminatedUnion('action', [
     title: z.string().trim().max(120).optional(),
     prompt: z.string().trim().min(1).max(20000),
     familyId: z.string().min(1).optional(),
-    model: z.string().min(1).max(100).optional(),
-    effort: z.string().min(1).max(32).optional(),
+    ...SettingsChoice,
   }),
+  z.object({ action: z.literal('chat-settings'), chatKey: ChatKey }),
   z.object({ action: z.literal('open'), chatKey: ChatKey }),
   z.object({ action: z.literal('image'), path: absolutePath }),
   z
@@ -320,10 +328,17 @@ export const CentralRequestSchema = z.discriminatedUnion('action', [
       message: z.string().trim().max(20000),
       /** Ids of files stored through the attachment upload. */
       attachments: z.array(z.uuid()).max(10).optional(),
+      /** Switches the recipient from this reply on. */
+      ...SettingsChoice,
     })
     .refine(
       (request) => request.message !== '' || !!request.attachments?.length,
       { message: 'Send text or an attachment' },
+    )
+    .refine(
+      (request) =>
+        (!request.model && !request.effort) || request.chatKeys.length === 1,
+      { message: 'Model and effort apply to one chat at a time' },
     ),
 ]);
 export type CentralRequest = z.infer<typeof CentralRequestSchema>;
@@ -333,6 +348,7 @@ export type CentralStateRequest = Exclude<
     action:
       | 'provider-models'
       | 'provider-skills'
+      | 'chat-settings'
       | 'lifecycle-progress'
       | 'orders'
       | 'conversation'

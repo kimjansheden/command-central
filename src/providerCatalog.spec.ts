@@ -9,6 +9,7 @@ import {
   readProviderCatalog,
   resolveProviderChoice,
 } from './providerCatalog';
+import { findModel } from '../shared/modelCatalog';
 
 const cache = {
   fetched_at: '2035-01-01T00:00:00Z',
@@ -44,15 +45,34 @@ it('uses provider-declared effort lists and excludes hidden Codex entries', () =
         {
           value: 'synthetic-a',
           displayName: 'Synthetic A',
+          resolvedModel: 'synthetic-a-1',
           supportedEffortLevels: ['medium'],
         },
         { value: 'synthetic-b', displayName: 'Synthetic B' },
       ],
     }).models,
   ).toEqual([
-    { id: 'synthetic-a', label: 'Synthetic A', efforts: ['medium'] },
+    {
+      id: 'synthetic-a',
+      label: 'Synthetic A',
+      efforts: ['medium'],
+      resolvesTo: 'synthetic-a-1',
+    },
     { id: 'synthetic-b', label: 'Synthetic B', efforts: [] },
   ]);
+});
+
+it('finds a model by its catalog id or the id it stands for, before the default entry', () => {
+  const models = [
+    { id: 'default', resolvesTo: 'synthetic-a-1' },
+    { id: 'a', resolvesTo: 'synthetic-a-1' },
+    { id: 'default-only', resolvesTo: 'synthetic-b-1' },
+  ];
+  expect(findModel(models, 'default')?.id).toBe('default');
+  expect(findModel(models, 'synthetic-a-1')?.id).toBe('a');
+  expect(findModel(models.slice(0, 1), 'synthetic-a-1')?.id).toBe('default');
+  expect(findModel(models, 'synthetic-c-1')).toBeUndefined();
+  expect(findModel(models, null)).toBeUndefined();
 });
 
 it('pins an effort-only request to a compatible declared default and refuses unknown or incompatible defaults', () => {

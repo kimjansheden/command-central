@@ -21,6 +21,7 @@ const INDEPENDENT_ACTIONS = new Set([
   'lifecycle-progress',
   'provider-models',
   'provider-skills',
+  'chat-settings',
   'assigned-work-items',
   'ado-login',
   'search',

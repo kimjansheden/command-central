@@ -106,6 +106,7 @@ function syntheticProviderCatalog(request) {
         id: `synthetic-${request.provider}-alternate`,
         label: 'Synthetic alternate model',
         efforts: ['high', 'medium'],
+        resolvesTo: `synthetic-${request.provider}-alternate-1`,
       },
     ],
   };
@@ -246,6 +247,12 @@ export async function openFixture({ remote = false } = {}) {
   // Kept off the snapshot: what the conversation action reads and whether its turn runs.
   Object.defineProperty(data, 'conversations', { value: conversations });
   Object.defineProperty(data, 'running', { value: false, writable: true });
+  // What a provider has stored for a chat, by chat key, and how a send ends for its recipients.
+  Object.defineProperty(data, 'chatSettings', { value: {} });
+  Object.defineProperty(data, 'sendOutcome', {
+    value: { status: 'pending' },
+    writable: true,
+  });
   const commands = [];
   const failure = { codex: false };
   if (remote) {
@@ -283,7 +290,16 @@ export async function openFixture({ remote = false } = {}) {
       async execute(request, origin) {
         commands.push(request);
         if (request.action === 'provider-models')
-          return syntheticProviderCatalog(request);
+          return data.catalogError
+            ? { models: [], error: data.catalogError }
+            : syntheticProviderCatalog(request);
+        if (request.action === 'chat-settings')
+          return (
+            data.chatSettings[request.chatKey] ?? {
+              model: `synthetic-${request.chatKey.split(':')[0]}`,
+              effort: 'low',
+            }
+          );
         if (request.action === 'conversation')
           return syntheticConversation(data, request);
         if (request.action === 'image') return readImageFile(request.path);
@@ -327,7 +343,7 @@ export async function openFixture({ remote = false } = {}) {
             requestId: request.requestId,
             results: request.chatKeys.map((key) => ({
               key,
-              status: 'pending',
+              ...data.sendOutcome,
             })),
           });
         if (request.action === 'snapshot') {

@@ -19,12 +19,15 @@ const metadataScript = fileURLToPath(
 );
 
 /** Child commands receive argv and stdin without a shell; no command text is constructed. */
-async function centralProcess(argv: string[]): Promise<string> {
+export async function centralProcess(
+  argv: string[],
+  timeout = 30000,
+): Promise<string> {
   const executable = argv[0];
   if (!executable) throw new Error('Missing executable');
   const result = await exec(executable, argv.slice(1), {
     windowsHide: true,
-    timeout: 30000,
+    timeout,
     maxBuffer: 1024 * 1024,
   });
   return result.stdout;
@@ -85,7 +88,11 @@ const DeliverySchema = z.object({
   id: z.string().optional(),
 });
 
-/** Reuses mailbox_send's wake, signing and receipt contract; caller role guards remain active. */
+/**
+ * Reuses mailbox_send's wake, signing and receipt contract; caller role guards
+ * remain active. `turnArguments` are bridge options for the turn the message
+ * starts, such as a Codex thread's model or how an ended session is resumed.
+ */
 export async function deliverCentralMessage(
   config: CentralConfig,
   target: string,
@@ -93,6 +100,7 @@ export async function deliverCentralMessage(
   desktopSessionId?: string,
   run = centralProcess,
   operatorTicket?: string,
+  turnArguments: string[] = [],
 ) {
   if (!config.bridgeRoot)
     throw new Error('Configure bridgeRoot before sending');
@@ -117,6 +125,7 @@ export async function deliverCentralMessage(
     target,
     ...(desktopSessionId ? ['--desktop-session', desktopSessionId] : []),
     ...(operatorTicket ? ['--operator-ticket', operatorTicket] : []),
+    ...turnArguments,
     '--from',
     'command-central.operator',
     '--from-role',

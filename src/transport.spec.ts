@@ -86,6 +86,31 @@ it('resolves the immutable recipient role and uses the existing sender contract 
   );
 });
 
+it("adds the turn's own options to the bridge call, and none by default", async () => {
+  const argvFor = async (turnArguments?: string[]) => {
+    const run = vi
+      .fn()
+      .mockResolvedValueOnce(JSON.stringify({ role: 'Assistant' }))
+      .mockResolvedValueOnce(JSON.stringify({ status: 'sent' }));
+    await deliverCentralMessage(
+      config,
+      'synthetic-thread',
+      'Hello',
+      undefined,
+      run,
+      undefined,
+      turnArguments,
+    );
+    return (run.mock.calls[1] as [string[]])[0];
+  };
+  const plain = await argvFor();
+  const extended = await argvFor(['--synthetic-option', 'value']);
+  expect(extended[extended.indexOf('--synthetic-option') + 1]).toBe('value');
+  expect(
+    extended.filter((item) => !['--synthetic-option', 'value'].includes(item)),
+  ).toEqual(plain);
+});
+
 it('refuses sending when the audit configuration is absent', async () => {
   const run = vi.fn();
   await expect(

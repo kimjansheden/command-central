@@ -118,6 +118,7 @@ export type Request =
       model?: string;
       effort?: string;
     }
+  | { action: 'chat-settings'; chatKey: string }
   | { action: 'open'; chatKey: string }
   | { action: 'conversation'; chatKey: string; before?: string; after?: string }
   | { action: 'image'; path: string }
@@ -127,10 +128,14 @@ export type Request =
       chatKeys: string[];
       message: string;
       attachments?: string[];
+      /** Switch the one recipient's model and reasoning level from this reply on. */
+      model?: string;
+      effort?: string;
     };
 export type Receipt = {
   requestId: string;
-  results: { key: string; status: string; id?: string }[];
+  /** `reason` says why nothing was sent, when the server knows. */
+  results: { key: string; status: string; id?: string; reason?: string }[];
 };
 /** Ordered best first; `semantic` marks a chat found only by meaning, not by the literal words. */
 export type SearchMatch = { key: string; snippet: string; semantic?: true };

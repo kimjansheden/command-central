@@ -7,6 +7,14 @@ import type {
   CentralStateRequest,
 } from './config';
 import type { Chat } from '../types';
+import {
+  codexTurnArguments,
+  hasChatSettings,
+  readChatSettings,
+  validateChatSettings,
+  type ChatSettings,
+} from './chatSettings';
+import { applyDesktopSettings } from './desktopSettings';
 import { centralSnapshot, relatedChatGroups, centralChatLink } from './model';
 import { readProviderCatalog, validateProviderChoice } from './providerCatalog';
 import { readProviderSkills } from './providerSkills';
@@ -70,6 +78,14 @@ async function sendCentralRequest(
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
   }
+  let settings: ChatSettings = { model: request.model, effort: request.effort };
+  // The request schema allows a choice for one recipient only.
+  if (hasChatSettings(settings))
+    settings = await validateChatSettings(
+      config,
+      request.chatKeys[0]!,
+      settings,
+    );
   // The audit covers the operator's own text; the attachment list is generated here.
   if (request.message) await auditCentralMessage(config, request.message);
   const message = withAttachments(
@@ -97,6 +113,7 @@ async function sendCentralRequest(
             target,
             message,
             item.key,
+            settings,
             issueOperatorOrder,
           ),
         );
@@ -109,14 +126,23 @@ async function sendCentralRequest(
   return receipt;
 }
 
-/** Gemini sessions resume through their CLI; native app sessions retain the existing signed bridge. */
+/**
+ * Gemini sessions resume through their CLI; native app sessions retain the existing signed bridge.
+ * A Codex switch travels with the message. A Claude Desktop chat is switched first, and an
+ * unconfirmed switch blocks the message, which would otherwise run with the old settings.
+ */
 async function sendToTarget(
   config: CentralConfig,
   target: string,
   message: string,
   chatKey: string,
+  settings: ChatSettings,
   issueOperatorOrder?: FamilyOrigin['issueOperatorOrder'],
 ) {
+  if (chatKey.startsWith('claude:') && hasChatSettings(settings)) {
+    const reason = await applyDesktopSettings(config, chatKey, settings);
+    if (reason) return { status: 'blocked' as const, reason };
+  }
   if (!target.startsWith('gemini:'))
     return deliverCentralMessage(
       config,
@@ -127,6 +153,7 @@ async function sendToTarget(
         : undefined,
       undefined,
       issueOperatorOrder?.(target, message),
+      chatKey.startsWith('codex:') ? codexTurnArguments(settings) : [],
     );
   const record = (await readCreatedChats(config)).find(
     (record) => record.chat?.key === target,
@@ -363,6 +390,9 @@ export async function dispatchCentral(
     return readProviderCatalog(config, request.provider, request.folder);
   if (request.action === 'provider-skills')
     return readProviderSkills(config, request.provider);
+  // The provider stores hold these values, so no source read or lock is needed.
+  if (request.action === 'chat-settings')
+    return readChatSettings(config, request.chatKey);
   // Reading an image touches no Command Central state, so it needs no lock.
   if (request.action === 'image') return readImageFile(request.path);
   // Reading one chat's page touches no Command Central state, so it needs no lock.

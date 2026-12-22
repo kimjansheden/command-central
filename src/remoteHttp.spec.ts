@@ -427,9 +427,10 @@ it('pairs only with a request signed by the key being paired', async () => {
   expect(own.status).toBe(200);
 });
 
-it('requires an unlocked phone for model catalogs and chat creation', async () => {
+it('requires an unlocked phone for model catalogs, chat settings and chat creation', async () => {
   const actions = [
     { action: 'provider-models', provider: 'claude' },
+    { action: 'chat-settings', chatKey: 'claude:local_synthetic' },
     {
       action: 'create-chat',
       requestId: '40000000-0000-4000-8000-000000000003',
