@@ -1,6 +1,6 @@
 {
   "name": "command-central-mobile",
-  "version": "0.3.7",
+  "version": "0.3.8",
   "private": true,
   "license": "MIT",
   "description": "Android app for Command Central: the dashboard bundled in the app, with signed calls and Titan logins.",
