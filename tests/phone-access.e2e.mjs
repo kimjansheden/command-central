@@ -224,6 +224,28 @@ test('a phone pairs, registers its Titan, unlocks and reads chats through signed
     await reader.getByRole('button', { name: 'Stäng', exact: true }).click();
     await offer.waitFor();
 
+    // Archiving goes through the app's signed calls; renaming and deleting stay on the computer.
+    assert.equal(await page.locator('#bulk-delete').isVisible(), false);
+    assert.equal(await page.locator('#bulk-rename').isVisible(), false);
+    await page
+      .getByRole('checkbox', {
+        name: 'Markera Synthetic first task',
+        exact: true,
+      })
+      .check();
+    await page
+      .getByRole('button', { name: 'Arkivera markerade…', exact: true })
+      .click();
+    await page.locator('#apply-lifecycle').click();
+    await page.getByText('1 klara av 1.').waitFor();
+    assert.deepEqual(
+      fixture.commands
+        .filter((command) => command.action === 'manage-chats')
+        .map(({ operation, targets }) => [operation, targets[0].title]),
+      [['archive', 'Synthetic first task']],
+    );
+    await page.locator('#close-lifecycle').click();
+
     const listed = await (await fetch(`${fixture.url}/api/remote`)).json();
     assert.equal(listed.devices.length, 1);
     assert.ok(listed.devices[0].unlockedUntilMs > Date.now());

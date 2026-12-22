@@ -203,7 +203,7 @@ The shared server stores the catalog and many-to-many assignments in `tags.json`
 
 ## Phone access
 
-A paired phone, unlocked with a Titan security key, can create chats, read, reply and organize families and tags through a relay. Tap **Ny chatt**, choose a provider, select an existing project or enter its absolute folder path on the computer, enter the first message and tap **Skapa chatt**. The phone reads the model catalog for the selected provider and project. Desktop navigation and layout controls stay on the computer. A reply from the phone reaches the agents the same way as one from the computer, and the agents can run commands. The phone path is therefore closed unless it is configured, and only a request signed by a paired phone's own key and unlocked by a Titan is acted on.
+A paired phone, unlocked with a Titan security key, can create chats, read, reply, archive chats and organize families and tags through a relay. Renaming and deleting chats stay on the computer. Tap **Ny chatt**, choose a provider, select an existing project or enter its absolute folder path on the computer, enter the first message and tap **Skapa chatt**. The phone reads the model catalog for the selected provider and project. Desktop navigation and layout controls stay on the computer. A reply from the phone reaches the agents the same way as one from the computer, and the agents can run commands. The phone path is therefore closed unless it is configured, and only a request signed by a paired phone's own key and unlocked by a Titan is acted on.
 
 Enable it with a `remote` section in the private configuration and restart the server with the installer:
 

@@ -60,6 +60,9 @@ export const REMOTE_ACTIONS: ReadonlySet<CentralRequest['action']> = new Set([
   'move-chats',
   'merge-groups',
   'rename-group',
+  // Archiving is organizing; deletion is refused separately in the route.
+  'manage-chats',
+  'lifecycle-progress',
 ]);
 
 /** Phone access as configured: its state, or why that state could not be read. */
@@ -266,6 +269,9 @@ export async function serveRemoteHttp(
       const action = parseAction(value);
       if (!action) return json(response, 400, { error: 'Invalid request' });
       if (!REMOTE_ACTIONS.has(action.action))
+        return json(response, 403, { error: 'Not available from a phone' });
+      // Irreversible removal stays on the computer, where the provider asks for its own confirmation.
+      if (action.action === 'manage-chats' && action.operation === 'delete')
         return json(response, 403, { error: 'Not available from a phone' });
       // Only signed content counts here, so unsigned headers set no metadata.
       return json(

@@ -472,6 +472,26 @@ it('refuses actions reserved for the computer and its pairing controls', async (
   expect(execute).not.toHaveBeenCalled();
 });
 
+it('lets an unlocked phone archive chats and follow progress, but never delete them', async () => {
+  const requestId = '40000000-0000-4000-8000-000000000005';
+  const targets = [{ key: 'claude:local_x', title: 'Syntetisk' }];
+  const archive = {
+    action: 'manage-chats',
+    requestId,
+    operation: 'archive',
+    targets,
+  };
+  const { phone } = await unlockedPhone();
+  for (const action of [archive, { action: 'lifecycle-progress', requestId }])
+    expect((await signed(phone, 'POST', 'api/action', action)).status).toBe(
+      200,
+    );
+  execute.mockClear();
+  const remove = { ...archive, operation: 'delete', confirmDelete: true };
+  expect((await signed(phone, 'POST', 'api/action', remove)).status).toBe(403);
+  expect(execute).not.toHaveBeenCalled();
+});
+
 it('refuses a wrong host and a foreign origin even when signed', async () => {
   const { phone } = await unlockedPhone();
   const wrongHost = await raw(running.remoteServer!, '/api/snapshot', {

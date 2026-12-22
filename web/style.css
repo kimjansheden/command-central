@@ -1743,6 +1743,8 @@ details[open] > summary > .reader-icon {
 body:not(.remote) #phone-project,
 body.remote #browse-folder,
 body.remote #pair-phone,
+body.remote #bulk-rename,
+body.remote #bulk-delete,
 body.remote #reader-open,
 body.remote [data-action='open'],
 body.remote .data-location {
