@@ -6,3 +6,5 @@ dist/
 
 .env*
 *.local.json
+# Private project context for the user and this workstation.
+/PROJECT-USER-*.md
