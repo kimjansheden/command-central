@@ -12,7 +12,7 @@ Every other archived chat stays, and the report states why: for example, it chan
 Deletion uses each provider's own mechanism, so no provider index points at a missing file:
 
 - Codex: `codex delete --force <id>` from the installed Codex Desktop app, with `CODEX_HOME` set to the configured home. The run then confirms that Codex no longer lists the session.
-- Claude: the same deletion as the dashboard, which removes the Desktop metadata file and its CLI transcript. A copy of the metadata file, which holds the title and folder, is kept under `archive/desktop-sessions/` in the Claude backup.
+- Claude: the same deletion as the dashboard, which removes the Desktop metadata file and its CLI transcript. A copy of the metadata file, which holds the title and folder, is kept under `archive/desktop-sessions/` in the Claude backup. A chat started from Command Central has no metadata file. Its transcript is removed, and its title stays in the creation receipt.
 
 Each deletion takes the dashboard's mutation lock on its own. A run with `--apply` writes `archive-purge-<time>.json` to the data directory.
 
