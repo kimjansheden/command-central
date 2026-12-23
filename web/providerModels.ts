@@ -101,8 +101,11 @@ function renderDaybreak(
   daybreak: HTMLSelectElement,
   option: string | undefined,
 ): void {
+  // A catalog that could not be read says nothing about the models, so a choice already made stays.
   const offered =
-    option !== undefined && catalog.models.some((entry) => entry.daybreak);
+    option !== undefined &&
+    (catalog.models.some((entry) => entry.daybreak) ||
+      (!!chosen && !catalog.models.length));
   daybreak.replaceChildren(
     new Option(option ?? '', ''),
     ...(offered ? [new Option('På', ON), new Option('Av', OFF)] : []),
@@ -165,6 +168,17 @@ function choiceIssue(
   return '';
 }
 
+/** Why a model cannot be chosen together with the other choices; empty when it can. */
+function modelConflict(
+  entry: Catalog['models'][number] | undefined,
+  { effort, daybreak }: Choice,
+): string {
+  if (effort && !entry?.efforts.includes(effort))
+    return `stöder inte ${effort}`;
+  if (daybreak === ON && !entry?.daybreak) return 'saknar Daybreak';
+  return '';
+}
+
 /** Says what follows from a possible choice without having been chosen; empty when nothing does. */
 function choiceEffect(
   catalog: Catalog,
@@ -198,11 +212,12 @@ export function validateChoices(
   const choice = readChoice(controls);
   const issue = choiceIssue(catalog, choice, base);
   for (const option of model.options) {
+    if (!option.value) continue;
     const entry = catalog.models.find((item) => item.id === option.value);
-    option.disabled =
-      !!option.value &&
-      ((!!choice.effort && !entry?.efforts.includes(choice.effort)) ||
-        (choice.daybreak === ON && !entry?.daybreak));
+    const conflict = modelConflict(entry, choice);
+    option.disabled = !!conflict;
+    if (entry)
+      option.text = conflict ? `${entry.label} (${conflict})` : entry.label;
   }
   model.setCustomValidity(issue);
   hint.textContent = issue || choiceEffect(catalog, choice, base);
@@ -260,8 +275,13 @@ export function wireProviderModels(): () => Promise<void> {
     const current = ++generation;
     const requestedProvider = provider.value;
     const chosen = readChoice(controls);
-    if (loadedProvider !== requestedProvider) chosen.model = '';
-    model.disabled = effort.disabled = submit.disabled = true;
+    if (loadedProvider !== requestedProvider)
+      chosen.model = chosen.daybreak = '';
+    model.disabled =
+      effort.disabled =
+      daybreak.disabled =
+      submit.disabled =
+        true;
     status.textContent = 'Hämtar modeller…';
     try {
       const result = await fetchCatalog(
@@ -282,7 +302,7 @@ export function wireProviderModels(): () => Promise<void> {
       if (current === generation) {
         loadedProvider = requestedProvider;
         renderChoices(catalog, chosen, controls, providerDefault(catalog));
-        model.disabled = false;
+        model.disabled = daybreak.disabled = false;
         validate();
       }
     }

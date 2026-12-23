@@ -219,6 +219,12 @@ test('Daybreak is offered for Codex, needs a model that has it, and is sent with
         .evaluateAll((options) => options.map((option) => option.value)),
       ['synthetic-codex-automatic', 'synthetic-codex-alternate'],
     );
+    assert.deepEqual(await model.locator('option').allTextContents(), [
+      'Providerns standard',
+      'Synthetic model',
+      'Synthetic automatic model (saknar Daybreak)',
+      'Synthetic alternate model (saknar Daybreak)',
+    ]);
     await daybreak.selectOption('');
     await model.selectOption('synthetic-codex-alternate');
     await daybreak.selectOption('På');
@@ -230,6 +236,31 @@ test('Daybreak is offered for Codex, needs a model that has it, and is sent with
       .waitFor();
     assert.equal(await submit.isDisabled(), true);
     await model.selectOption('synthetic-codex');
+    assert.equal(await daybreak.inputValue(), 'on');
+    assert.equal(await submit.isEnabled(), true);
+
+    // Nothing can be changed while the models are read again, and a failed read keeps the choice.
+    const { promise: answered, resolve: answer } = Promise.withResolvers();
+    await page.route('**/api/action', async (route) => {
+      if (route.request().postDataJSON().action !== 'provider-models')
+        return route.continue();
+      await answered;
+      await route.abort('failed');
+    });
+    const folder = page.getByLabel('Projektmapp', { exact: true });
+    await folder.fill('C:/Synthetic/other-project');
+    await folder.blur();
+    await page.getByText('Hämtar modeller…', { exact: true }).waitFor();
+    assert.equal(await daybreak.isDisabled(), true);
+    answer();
+    await page.getByText(/^Modellkatalogen kunde inte hämtas/).waitFor();
+    assert.equal(await daybreak.isEnabled(), true);
+    assert.equal(await daybreak.inputValue(), 'on');
+    await page.unroute('**/api/action');
+    await folder.fill('C:/Synthetic/project');
+    await folder.blur();
+    await page.getByText(/^Synthetic provider catalog/).waitFor();
+    assert.equal(await model.inputValue(), 'synthetic-codex');
     assert.equal(await daybreak.inputValue(), 'on');
     assert.equal(await submit.isEnabled(), true);
 
