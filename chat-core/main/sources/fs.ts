@@ -38,6 +38,50 @@ export function parseJsonLines(text: string): unknown[] {
   return entries;
 }
 
+/** The whole lines among the at most `maxBytes` that end at `endByte` of a content of `size` bytes. */
+async function chunkBefore(
+  size: number,
+  endByte: number | null,
+  maxBytes: number,
+  read: (from: number, to: number) => Promise<Buffer>,
+): Promise<FileChunk> {
+  const end = Math.min(size, endByte ?? size);
+  const start = end - Math.min(end, maxBytes);
+  // One byte more shows whether the chunk starts at a line boundary.
+  const from = Math.max(0, start - 1);
+  const content = await read(from, end);
+  const chunkEnd = from + content.length;
+  const bytes = content.subarray(start - from);
+  if (start === 0 || content[0] === 0x0a)
+    return {
+      text: bytes.toString('utf8'),
+      startByte: start,
+      endByte: chunkEnd,
+    };
+  // The cut lands mid-line: drop everything up to the first newline.
+  // A chunk whose only newline ends it lies inside one long line, which is skipped.
+  const firstNewline = bytes.indexOf(0x0a);
+  return firstNewline === -1 || firstNewline === bytes.length - 1
+    ? { text: '', startByte: start, endByte: chunkEnd }
+    : {
+        text: bytes.subarray(firstNewline + 1).toString('utf8'),
+        startByte: start + firstNewline + 1,
+        endByte: chunkEnd,
+      };
+}
+
+/** Reads a content that is already in memory in the way a file is read from its end. */
+export function memoryChunks(
+  content: Buffer,
+): Pick<ReadOnlyFs, 'readChunkBefore'> {
+  return {
+    readChunkBefore: (_path, endByte, maxBytes) =>
+      chunkBefore(content.length, endByte, maxBytes, (from, to) =>
+        Promise.resolve(content.subarray(from, to)),
+      ),
+  };
+}
+
 // ---------------------------------------------------------------------------
 // ReadOnlyFs
 // ---------------------------------------------------------------------------
@@ -64,6 +108,10 @@ class NodeReadOnlyFs implements ReadOnlyFs {
     return fsp.readFile(filePath, 'utf8');
   }
 
+  readBytes(filePath: string): Promise<Buffer> {
+    return fsp.readFile(filePath);
+  }
+
   async readTail(filePath: string, maxBytes: number): Promise<string> {
     return (await this.readChunkBefore(filePath, null, maxBytes)).text;
   }
@@ -76,42 +124,21 @@ class NodeReadOnlyFs implements ReadOnlyFs {
     const handle = await fsp.open(filePath, 'r');
     try {
       const { size } = await handle.stat();
-      const end = Math.min(size, endByte ?? size);
-      const length = Math.min(end, maxBytes);
-      const start = end - length;
-      // One byte more shows whether the chunk starts at a line boundary.
-      const from = Math.max(0, start - 1);
-      const buffer = Buffer.alloc(end - from);
-      let filled = 0;
-      while (filled < buffer.length) {
-        const { bytesRead } = await handle.read(
-          buffer,
-          filled,
-          buffer.length - filled,
-          from + filled,
-        );
-        if (bytesRead === 0) break;
-        filled += bytesRead;
-      }
-      const read = buffer.subarray(0, filled);
-      const chunkEnd = from + filled;
-      if (start === 0 || read[0] === 0x0a)
-        return {
-          text: read.subarray(start - from).toString('utf8'),
-          startByte: start,
-          endByte: chunkEnd,
-        };
-      // The cut lands mid-line: drop everything up to the first newline.
-      // A chunk whose only newline ends it lies inside one long line, which is skipped.
-      const bytes = read.subarray(start - from);
-      const firstNewline = bytes.indexOf(0x0a);
-      return firstNewline === -1 || firstNewline === bytes.length - 1
-        ? { text: '', startByte: start, endByte: chunkEnd }
-        : {
-            text: bytes.subarray(firstNewline + 1).toString('utf8'),
-            startByte: start + firstNewline + 1,
-            endByte: chunkEnd,
-          };
+      return await chunkBefore(size, endByte, maxBytes, async (from, to) => {
+        const buffer = Buffer.alloc(to - from);
+        let filled = 0;
+        while (filled < buffer.length) {
+          const { bytesRead } = await handle.read(
+            buffer,
+            filled,
+            buffer.length - filled,
+            from + filled,
+          );
+          if (bytesRead === 0) break;
+          filled += bytesRead;
+        }
+        return buffer.subarray(0, filled);
+      });
     } finally {
       await handle.close();
     }

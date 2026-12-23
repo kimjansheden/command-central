@@ -1,5 +1,7 @@
 import { existsSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
+import { promisify } from 'node:util';
+import { zstdDecompress } from 'node:zlib';
 
 import {
   DEFAULT_THRESHOLDS,
@@ -26,6 +28,7 @@ import {
   toolTitle,
   userText,
 } from '../conversation';
+import { memoryChunks } from '../fs';
 import { DEFAULT_PATH_OPTIONS, normalizePath, toWindowsPath } from '../paths';
 import { lastLifecycleState, readRolloutTurnState } from './rolloutTail';
 import { historyIsCurrent, latestTurn } from './turnHistory';
@@ -35,8 +38,9 @@ import { messageAuthor } from '../messageAuthor';
  * Pages the conversation of one Codex chat. Threads with paginated history
  * keep their items in `thread_history_1.sqlite`; each page is one indexed
  * range read on (thread_id, rollout_ordinal). Threads without history rows
- * have only their rollout file, which is read from its end. Both databases
- * are Codex's live stores and are opened read-only.
+ * have only their rollout file, which is read from its end, or unpacked first
+ * when Codex has packed it. Both databases are Codex's live stores and are
+ * opened read-only.
  */
 
 const HISTORY_PAGE_SQL =
@@ -429,6 +433,50 @@ function rolloutPathOf(stateDbPath: string, threadId: string) {
   return normalizePath(value, DEFAULT_PATH_OPTIONS);
 }
 
+/** More text than any page needs; a larger rollout stays unread rather than filling the memory. */
+const MAX_UNPACKED_BYTES = 128 * 1024 * 1024;
+const unpack = promisify(zstdDecompress);
+
+/** Codex packs an older rollout into `<file>.zst` and removes the file. Nothing is added to it after that. */
+async function readPackedRollout(
+  fs: ReadOnlyFs,
+  file: string,
+  cursor: ConversationCursor,
+): Promise<ConversationPage | null> {
+  const packed = `${file}.zst`;
+  const stat = await fs.stat(packed);
+  if (stat === null) return null;
+  if (stat.sizeBytes > MAX_UNPACKED_BYTES)
+    throw new Error('Codex rollout too large to unpack');
+  if (cursor.after)
+    return {
+      items: [],
+      results: [],
+      before: null,
+      after: cursor.after,
+      running: false,
+      delta: true,
+    };
+  const content = await unpack(await fs.readBytes(packed), {
+    maxOutputLength: MAX_UNPACKED_BYTES,
+  });
+  const before = parseCursor(cursor.before, 'b');
+  const page = await readJsonlPage(
+    memoryChunks(content),
+    file,
+    before,
+    codexRolloutEntries,
+  );
+  return {
+    items: page.items,
+    results: page.results,
+    before: page.before,
+    after: page.after,
+    running: before === null ? false : null,
+    delta: false,
+  };
+}
+
 export interface CodexConversationDeps {
   readonly fs: ReadOnlyFs;
   readonly historyDbPath: string;
@@ -459,6 +507,10 @@ export async function readCodexConversation(
     stat?.mtimeMs ?? null,
   );
   if (history !== null) return history;
+  if (file !== null && stat === null) {
+    const page = await readPackedRollout(deps.fs, file, cursor);
+    if (page !== null) return page;
+  }
   if (rollout === null || file === null || stat === null)
     throw new Error('Codex thread not found');
   const after = parseCursor(cursor.after, 'b');

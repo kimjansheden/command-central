@@ -1,9 +1,11 @@
 import * as fsp from 'node:fs/promises';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { zstdCompressSync } from 'node:zlib';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import type { ConversationCursor } from '../../../shared/contracts';
 import { createNodeReadOnlyFs } from '../fs';
 import { PAGE_ITEMS } from '../conversation';
 import {
@@ -397,6 +399,54 @@ describe('readCodexConversation', () => {
     ]);
     expect(page.before).toBeNull();
     expect(page.running).toBe(false);
+  });
+
+  it('reads the rollout of an older chat that Codex has packed, page by page', async () => {
+    const dir = await makeTempDir();
+    const rollout = path.join(dir, 'rollout.jsonl');
+    const texts = Array.from({ length: 90 }, (_, index) => `Message ${index}`);
+    await fsp.writeFile(
+      `${rollout}.zst`,
+      zstdCompressSync(
+        texts
+          .map(
+            (text, index) =>
+              `${JSON.stringify({
+                type: 'response_item',
+                payload: {
+                  type: 'message',
+                  id: `synthetic-${index}`,
+                  role: 'assistant',
+                  content: [{ type: 'output_text', text }],
+                },
+              })}\n`,
+          )
+          .join(''),
+      ),
+    );
+    const deps = {
+      fs: createNodeReadOnlyFs(),
+      historyDbPath: writeHistory(dir, []),
+      stateDbPath: writeState(dir, rollout),
+      nowMs: Date.now(),
+    };
+    const read = (cursor: ConversationCursor) =>
+      readCodexConversation(deps, OLD_THREAD, cursor);
+    const latest = await read({});
+    expect(latest).toMatchObject({ running: false, delta: false });
+    const shown = [...latest.items];
+    for (let before = latest.before; before !== null;) {
+      const older = await read({ before });
+      shown.unshift(...older.items);
+      before = older.before;
+    }
+    expect(shown.map((item) => item.text)).toEqual(texts);
+    // Nothing is added to a packed chat, so following it finds no changes.
+    expect(await read({ after: latest.after! })).toMatchObject({
+      items: [],
+      after: latest.after,
+      delta: true,
+    });
   });
 
   it('reads the rollout when it was written after the latest recorded turn', async () => {

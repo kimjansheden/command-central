@@ -154,6 +154,7 @@ describe('read-only guarantee', { timeout: 30_000 }, () => {
     const reads = new Set([
       'stat',
       'readText',
+      'readBytes',
       'readTail',
       'readChunkBefore',
       'listDir',

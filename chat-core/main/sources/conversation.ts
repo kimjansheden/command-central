@@ -341,7 +341,7 @@ export interface JsonlRead {
  * after its last complete line as the cursor for change reads.
  */
 export async function readJsonlPage(
-  fs: ReadOnlyFs,
+  fs: Pick<ReadOnlyFs, 'readChunkBefore'>,
   filePath: string,
   before: number | null,
   readEntry: EntryReader,

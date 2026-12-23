@@ -44,6 +44,8 @@ export interface Clock {
 export interface ReadOnlyFs {
   stat(path: string): Promise<FileStat | null>;
   readText(path: string): Promise<string>;
+  /** The whole file as it is on disk; for a packed one. */
+  readBytes(path: string): Promise<Buffer>;
   /** Reads at most `maxBytes` from the end of the file (UTF-8, first partial line dropped). */
   readTail(path: string, maxBytes: number): Promise<string>;
   /**

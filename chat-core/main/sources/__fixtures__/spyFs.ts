@@ -9,7 +9,12 @@ import type {
   ReadOnlyFs,
 } from '../../../shared/contracts';
 export type SpyOp =
-  'stat' | 'readText' | 'readTail' | 'readChunkBefore' | 'listDir';
+  | 'stat'
+  | 'readText'
+  | 'readBytes'
+  | 'readTail'
+  | 'readChunkBefore'
+  | 'listDir';
 
 export interface SpyCall {
   readonly op: SpyOp;
@@ -29,6 +34,10 @@ export class SpyFs implements ReadOnlyFs {
   readText(filePath: string): Promise<string> {
     this.calls.push({ op: 'readText', path: filePath });
     return this.inner.readText(filePath);
+  }
+  readBytes(filePath: string): Promise<Buffer> {
+    this.calls.push({ op: 'readBytes', path: filePath });
+    return this.inner.readBytes(filePath);
   }
   readTail(filePath: string, maxBytes: number): Promise<string> {
     this.calls.push({ op: 'readTail', path: filePath });
@@ -66,6 +75,10 @@ export function failingFs(
     readText: (p) => {
       const error = fail(p);
       return error ? Promise.reject(error) : inner.readText(p);
+    },
+    readBytes: (p) => {
+      const error = fail(p);
+      return error ? Promise.reject(error) : inner.readBytes(p);
     },
     readTail: (p, n) => {
       const error = fail(p);
