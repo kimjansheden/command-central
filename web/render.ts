@@ -28,6 +28,8 @@ export type BrowserView = View & {
   semanticMatches?: Record<string, true>;
   searchMessages?: boolean;
   openingKeys?: Set<string>;
+  /** "Ta bort" was pressed once for the selected families and now asks for its confirmation. */
+  confirmsDelete?: boolean;
 };
 export const PAGE_SIZE = 30;
 
@@ -64,16 +66,35 @@ export function renderDashboard(view: BrowserView): void {
     view.busy || !view.groupName.trim();
   control<HTMLButtonElement>('#save-group').disabled =
     view.busy || !personal || !view.groupName.trim();
-  const deletable = selectedFamilyIds(view).length;
-  const remove = control<HTMLButtonElement>('#delete-group');
-  remove.disabled = view.busy || !deletable;
-  remove.textContent = deletable > 1 ? `Ta bort (${deletable})` : 'Ta bort';
+  renderDeleteFamilies(view);
   control<HTMLButtonElement>('#merge-groups').disabled =
     view.busy || view.selectedGroups.length < 2;
   control<HTMLButtonElement>('#move-chats').disabled =
-    view.busy || !view.selected.length;
+    view.busy ||
+    !view.selected.length ||
+    !control<HTMLSelectElement>('#move-target').value;
   control<HTMLButtonElement>('#unassign-chats').disabled =
     view.busy || !view.selected.length;
+}
+
+/** Deleting asks twice: the button turns into its own confirmation, which names what goes. */
+function renderDeleteFamilies(view: BrowserView): void {
+  const ids = selectedFamilyIds(view);
+  if (!ids.length) view.confirmsDelete = false;
+  const button = control<HTMLButtonElement>('#delete-group');
+  button.disabled = view.busy || !ids.length;
+  button.classList.toggle('quiet', !view.confirmsDelete);
+  if (!view.confirmsDelete) {
+    button.textContent = ids.length > 1 ? `Ta bort (${ids.length})` : 'Ta bort';
+    button.removeAttribute('aria-label');
+    return;
+  }
+  const name = view.snapshot?.groups.find((group) => group.id === ids[0])?.name;
+  button.textContent = 'Bekräfta';
+  button.setAttribute(
+    'aria-label',
+    `Bekräfta borttagning av ${ids.length > 1 ? `${ids.length} familjer` : name}`,
+  );
 }
 
 /** Counts are unknown until every source has at least one successful read; stale totals stay labelled. */
@@ -251,7 +272,11 @@ function renderDestinations(view: BrowserView): void {
         (group) => new Option(group.name, group.id),
       ),
     );
-    select.value = value || (selector === '#move-target' ? view.groupId : '');
+    select.value = value;
+    if (!select.value && selector === '#move-target')
+      select.value = view.groupId;
+    // Neither a removed family nor "Utan familj" is a destination; the list then says to choose one.
+    if (!select.value) select.value = '';
   }
 }
 
@@ -351,10 +376,12 @@ function chatActions(view: BrowserView, chat: Chat): HTMLTableCellElement {
   );
   if (view.search.trim() && family) {
     const member = family.chatKeys.includes(chat.key);
-    const add = text(
-      'button',
-      member ? `I ${family.name}` : `Lägg till i ${family.name}`,
-    );
+    // The column is narrow and a family's name can be long, so the text leaves the name out.
+    const add = text('button', member ? 'I familjen' : 'Lägg till');
+    add.title = member
+      ? `I familjen ${family.name}`
+      : `Lägg till i ${family.name}`;
+    add.setAttribute('aria-label', add.title);
     add.type = 'button';
     add.className = 'add-to-family';
     add.dataset.action = 'add-to-family';
@@ -417,11 +444,19 @@ function renderChats(view: BrowserView): void {
   page.value = String(view.page);
 }
 
+/** The server refuses a message to more chats than this. */
+const RECIPIENT_LIMIT = 100;
+
 /** The recipient list remains visible even when selected chats are outside the active filter. */
 function renderRecipients(view: BrowserView): void {
-  control('#recipient-count').textContent = view.selected.length
-    ? `${view.selected.length} markerade mottagare`
-    : 'Markera en chatt eller välj en grupp.';
+  const excess = view.selected.length - RECIPIENT_LIMIT;
+  control('#recipient-count').textContent = !view.selected.length
+    ? 'Markera en chatt eller välj en grupp.'
+    : `${view.selected.length} markerade mottagare${
+        excess > 0
+          ? `. Högst ${RECIPIENT_LIMIT} per meddelande: avmarkera ${excess} chatt${excess === 1 ? '' : 'ar'}.`
+          : ''
+      }`;
   const names = view.selected
     .slice(0, 6)
     .map((key) =>
@@ -436,10 +471,7 @@ function renderRecipients(view: BrowserView): void {
   control('#recipients').replaceChildren(...names);
   const send = control<HTMLButtonElement>('#send');
   send.disabled =
-    view.busy ||
-    !view.message.trim() ||
-    !view.selected.length ||
-    view.selected.length > 100;
+    view.busy || !view.message.trim() || !view.selected.length || excess > 0;
   send.textContent = view.busy
     ? 'Begäran pågår…'
     : view.selected.length

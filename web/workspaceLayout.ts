@@ -9,6 +9,44 @@ const defaults: DashboardLayout = {
   searchMessages: false,
 };
 
+/** Choices a phone keeps for itself, since the server lets only the computer change the shared layout. */
+type LayoutChoice = 'wrapTitles' | 'searchMessages';
+const isPhone = () => document.body.classList.contains('remote');
+
+/** The choice as this device shows it: a phone's own when it has made one, otherwise the shared one. */
+export function layoutChoice(
+  key: LayoutChoice,
+  layout: DashboardLayout = defaults,
+): boolean {
+  if (isPhone())
+    try {
+      const own = localStorage.getItem(key);
+      if (own !== null) return own === '1';
+    } catch {
+      /* Without storage a phone shows the shared choice. */
+    }
+  return layout[key];
+}
+
+/** Keeps a choice on the phone it was made on, or in the shared layout when made on the computer. */
+export function keepLayoutChoice(
+  key: LayoutChoice,
+  value: boolean,
+  view: BrowserView,
+  act: (request: Request) => Promise<void>,
+): void {
+  if (!isPhone()) {
+    void act({ action: 'set-dashboard-layout', layout: { [key]: value } });
+    return;
+  }
+  try {
+    localStorage.setItem(key, value ? '1' : '0');
+  } catch {
+    /* Without storage a phone shows the shared choice. */
+  }
+  renderWorkspaceLayout(view.snapshot?.dashboardLayout, view.busy);
+}
+
 /** Applies server-owned presentation preferences; live pointer previews remain untouched until release. */
 export function renderWorkspaceLayout(layout = defaults, busy = false): void {
   if (busy || document.documentElement.dataset.interacting === 'panel-resize')
@@ -16,8 +54,9 @@ export function renderWorkspaceLayout(layout = defaults, busy = false): void {
   const workspace = control('.workspace');
   workspace.style.setProperty('--families-width', `${layout.familiesWidth}px`);
   workspace.style.setProperty('--composer-width', `${layout.composerWidth}px`);
-  document.body.classList.toggle('wrap-titles', layout.wrapTitles);
-  control<HTMLInputElement>('#wrap-titles').checked = layout.wrapTitles;
+  const wrapTitles = layoutChoice('wrapTitles', layout);
+  document.body.classList.toggle('wrap-titles', wrapTitles);
+  control<HTMLInputElement>('#wrap-titles').checked = wrapTitles;
   for (const key of ['familiesWidth', 'composerWidth'] as const)
     control(`[data-resize="${key}"]`).setAttribute(
       'aria-valuenow',
@@ -162,10 +201,12 @@ export function wireWorkspaceLayout(
 ): void {
   wirePanelToggles();
   control<HTMLInputElement>('#wrap-titles').onchange = (event) => {
-    void act({
-      action: 'set-dashboard-layout',
-      layout: { wrapTitles: (event.target as HTMLInputElement).checked },
-    });
+    keepLayoutChoice(
+      'wrapTitles',
+      (event.target as HTMLInputElement).checked,
+      view,
+      act,
+    );
   };
   for (const separator of document.querySelectorAll<HTMLElement>(
     '[data-resize]',

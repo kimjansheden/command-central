@@ -937,7 +937,8 @@ html[data-interacting='panel-resize'] * {
     transition-duration: 0s !important;
   }
 }
-.group[aria-pressed='true'] {
+.group[aria-pressed='true'],
+#select-several[aria-pressed='true'] {
   background: #1a3c39;
   border-color: #64d6ba;
 }
@@ -1064,6 +1065,106 @@ html[data-interacting='column-resize'] * {
 }
 td:last-child {
   text-align: right;
+}
+
+/* On a narrow screen each chat is a card, so its title, status and Läs show without scrolling sideways. */
+@media (max-width: 720px) {
+  .table-scroll table {
+    display: block;
+    /* The column widths are set on the element and belong to the wide table. */
+    min-width: 0 !important;
+  }
+  .table-scroll thead,
+  #chats .family-history {
+    display: none;
+  }
+  #chats {
+    display: block;
+  }
+  #chats tr {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 7px 10px;
+    padding: 14px 14px 14px 50px;
+    border-bottom: 1px solid #233246;
+  }
+  #chats td {
+    display: block;
+    width: auto;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+  }
+  #chats td:first-child {
+    position: absolute;
+    top: 14px;
+    left: 16px;
+  }
+  #chats td:first-child input {
+    width: 22px;
+    height: 22px;
+  }
+  /* The parts of the title cell join the card's own lines, so status can stand before the family. */
+  #chats td:nth-child(2) {
+    display: contents;
+  }
+  #chats td:nth-child(2) > * {
+    flex: 0 0 100%;
+    max-width: 100%;
+    margin: 0;
+  }
+  #chats .chat-title {
+    font-size: 14px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+  #chats .chat-project {
+    font-size: 12px;
+  }
+  #chats td:nth-child(n + 5) {
+    order: 1;
+  }
+  #chats td:last-child {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+    margin-left: auto;
+  }
+  #chats td:last-child button {
+    margin: 0;
+    padding: 9px 13px;
+    font-size: 12px;
+  }
+  /* A break, so the family starts a line of its own also when Läs stands alone on the line above. */
+  #chats tr::after {
+    content: '';
+    order: 2;
+    flex: 0 0 100%;
+  }
+  #chats td:nth-child(2) > .chat-family {
+    order: 3;
+    flex: none;
+  }
+  #chats .chat-tags {
+    order: 3;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    flex: 1 1 120px;
+    gap: 6px;
+  }
+  #chats .tag-chip {
+    margin: 0;
+  }
+  #chats .chat-tag-input {
+    width: 110px;
+    margin: 0;
+    font-size: 12px;
+  }
 }
 
 /* Reading view: a full-height panel on the right with the messages above the reply box. */
@@ -1771,6 +1872,8 @@ details[open] > summary > .reader-icon {
   gap: 10px;
 }
 /* Explorer and desktop navigation are available on the computer. */
+body:not(.remote) .phone-only,
+body.remote .computer-only,
 body:not(.remote) #phone-project,
 body.remote #browse-folder,
 body.remote #pair-phone,

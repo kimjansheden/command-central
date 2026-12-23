@@ -545,7 +545,7 @@ test('Alla konversationer clears a search, while a family chosen during it keeps
   }
 });
 
-test('Ta bort removes every selected family and leaves nothing selected', async () => {
+test('Ta bort asks before it removes every selected family and leaves nothing selected', async () => {
   const fixture = await openFixture();
   try {
     const page = await fixture.browser.newPage();
@@ -562,6 +562,17 @@ test('Ta bort removes every selected family and leaves nothing selected', async 
     const remove = page.locator('#delete-group');
     assert.equal(await remove.textContent(), 'Ta bort (2)');
     await remove.click();
+    assert.equal(await remove.textContent(), 'Bekräfta');
+    assert.equal(
+      await remove.getAttribute('aria-label'),
+      'Bekräfta borttagning av 2 familjer',
+    );
+    // Going on to something else is an answer too: the button asks anew next time.
+    await page.locator('#group-name').focus();
+    assert.equal(await remove.textContent(), 'Ta bort (2)');
+    await remove.click();
+    assert.equal(fixture.data.groups.length, 3);
+    await remove.click();
     await page.waitForFunction(
       () =>
         document.querySelectorAll(
@@ -574,6 +585,91 @@ test('Ta bort removes every selected family and leaves nothing selected', async 
       0,
     );
     assert.equal(await remove.isDisabled(), true);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('adding to a family waits for a chosen family, and a search hit offers it in few words', async () => {
+  const fixture = await openFixture();
+  try {
+    const page = await fixture.browser.newPage();
+    page.setDefaultTimeout(10000);
+    await page.goto(fixture.url);
+    await ready(page);
+    const name =
+      'Synthetic family whose name is far too long for a table column';
+    await createFamily(page, name, 'Synthetic first task');
+    await page.getByRole('button', { name: /Alla konversationer/ }).click();
+    const move = page.locator('#move-chats');
+    const target = page.locator('#move-target');
+    await page
+      .getByRole('checkbox', {
+        name: 'Markera Synthetic second task',
+        exact: true,
+      })
+      .check();
+    assert.equal(await target.inputValue(), '');
+    assert.equal(await move.isDisabled(), true);
+    await target.selectOption({ label: name });
+    assert.equal(await move.isDisabled(), false);
+    await target.selectOption({ label: 'Välj familj' });
+    assert.equal(await move.isDisabled(), true);
+
+    // Opening a family makes it the destination at once.
+    await familyButton(page, name).click();
+    assert.equal(await move.isDisabled(), false);
+    await page
+      .getByRole('searchbox', { name: 'Sök', exact: true })
+      .fill('Synthetic');
+    const hits = page.locator('.add-to-family');
+    assert.deepEqual((await hits.allTextContents()).toSorted(), [
+      'I familjen',
+      'Lägg till',
+    ]);
+    const add = page.getByRole('button', {
+      name: `Lägg till i ${name}`,
+      exact: true,
+    });
+    assert.equal(await add.getAttribute('title'), `Lägg till i ${name}`);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('the recipient line says how many chats too many are selected', async () => {
+  const fixture = await openFixture();
+  const [chat] = fixture.data.chats;
+  for (let n = 0; n < 99; n++) {
+    const id = `70000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+    fixture.data.chats.push({
+      ...chat,
+      key: `codex:${id}`,
+      nativeId: id,
+      title: `Synthetic extra ${n}`,
+    });
+  }
+  try {
+    const page = await fixture.browser.newPage();
+    page.setDefaultTimeout(10000);
+    await page.goto(fixture.url);
+    await ready(page);
+    await page.locator('#message').fill('Synthetic message');
+    await page.locator('#select-all').click();
+    const line = page.locator('#recipient-count');
+    assert.equal(
+      await line.textContent(),
+      '101 markerade mottagare. Högst 100 per meddelande: avmarkera 1 chatt.',
+    );
+    assert.equal(await page.locator('#send').isDisabled(), true);
+    await page
+      .getByRole('checkbox', {
+        name: 'Markera Synthetic first task',
+        exact: true,
+      })
+      .uncheck();
+    assert.equal(await line.textContent(), '100 markerade mottagare');
+    assert.equal(await page.locator('#send').isDisabled(), false);
   } finally {
     await fixture.close();
   }

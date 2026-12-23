@@ -349,6 +349,14 @@
         <label class="wrap-toggle menu-wrap-toggle"
           ><input id="wrap-titles" type="checkbox" />Radbryt rubriker</label
         >
+        <button
+          id="select-several"
+          class="phone-only"
+          type="button"
+          aria-pressed="false"
+        >
+          Välj flera
+        </button>
         <nav id="groups" aria-label="Chattgrupper"></nav>
         <p class="hint">
           Dra familjer för att ändra ordning. ★ Fästa familjer ligger överst.
@@ -369,8 +377,13 @@
             </button>
           </div>
           <p class="hint">
-            Varje chatt tillhör högst en familj. Dra markerade chattar till en
-            familj. Ctrl-klicka familjer för att välja flera.
+            Varje chatt tillhör högst en familj.
+            <span class="computer-only"
+              >Dra markerade chattar till en familj. Ctrl-klicka familjer för
+              att välja flera.</span
+            ><span class="phone-only"
+              >Tryck på Välj flera för att markera mer än en familj.</span
+            >
           </p>
           <button id="merge-groups" type="button" disabled>
             Slå ihop valda familjer
@@ -574,7 +587,7 @@
           </form>
           <div id="tag-list" aria-label="Välj taggar"></div>
           <p id="tag-empty" class="hint">
-            Skapa en tagg här eller skriv direkt i en chatts Taggar-kolumn.
+            Skapa en tagg här eller skriv direkt vid en chatt i listan.
           </p>
           <p id="tag-targets" class="muted"></p>
           <button id="apply-tags" type="button">Tagga markerade chattar</button

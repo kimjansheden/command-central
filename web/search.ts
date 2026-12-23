@@ -2,6 +2,7 @@ import type { SearchResults } from '../types';
 import type { BrowserView } from './render';
 import { api } from './transport';
 import { control } from './dom';
+import { layoutChoice } from './workspaceLayout';
 
 // Search is available from every panel; closing a dialog keeps its unsent fields intact.
 document.addEventListener('keydown', (event) => {
@@ -142,6 +143,9 @@ export function wireLiveSearch(
 
 /** Applies the remembered choice to search message content too, once the stored settings are read. */
 export function restoreSearchScope(view: BrowserView): void {
-  view.searchMessages = view.snapshot?.dashboardLayout?.searchMessages ?? false;
+  view.searchMessages = layoutChoice(
+    'searchMessages',
+    view.snapshot?.dashboardLayout,
+  );
   control<HTMLInputElement>('#search-messages').checked = view.searchMessages;
 }

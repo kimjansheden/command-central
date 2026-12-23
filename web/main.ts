@@ -9,7 +9,7 @@ import { wireFamilyGestures } from './families';
 import { wireChatCreation } from './newChat';
 import { wireFamilyLayout } from './familyLayout';
 import { wireColumnResize } from './columnResize';
-import { wireWorkspaceLayout } from './workspaceLayout';
+import { keepLayoutChoice, wireWorkspaceLayout } from './workspaceLayout';
 import {
   rememberSelection,
   restoreSelection,
@@ -184,6 +184,10 @@ async function act(
     if (request.action === 'merge-groups') {
       view.groupId = request.targetId;
       view.selectedGroups = [request.targetId];
+      view.groupName =
+        view.snapshot?.groups.find((group) => group.id === request.targetId)
+          ?.name ?? '';
+      control<HTMLInputElement>('#group-name').value = view.groupName;
     }
     view.selectedGroups = view.selectedGroups.filter((id) =>
       view.snapshot?.groups.some((group) => group.id === id),
@@ -287,8 +291,16 @@ function selectGroup(id: string, multiple = false, range = false): void {
   restoreSelection(view);
   view.page = 0;
   control<HTMLInputElement>('#group-name').value = view.groupName;
-  render();
   control<HTMLSelectElement>('#move-target').value = view.groupId;
+  render();
+}
+
+/** "Välj flera" gives a tap what Ctrl gives a click; the entries that are no families still open alone. */
+function addsFamily(id: string): boolean {
+  return (
+    control('#select-several').getAttribute('aria-pressed') === 'true' &&
+    !!view.snapshot?.groups.some((group) => group.id === id)
+  );
 }
 
 /** Overview counts span the entire snapshot; their shortcuts reset narrowing filters to show those same chats. */
@@ -344,14 +356,25 @@ function saveGroup(create: boolean): void {
 
 /** Handles only explicit row and group gestures; incoming source activity has no action path. */
 document.addEventListener('click', (event) => {
-  const target =
-    event.target instanceof Element
-      ? event.target.closest<HTMLElement>('[data-action]')
-      : null;
+  if (!(event.target instanceof Element)) return;
+  // The title is the largest thing to tap in a phone's row, so there it opens the chat like Läs.
+  if (
+    event.target.closest('#chats .chat-title') &&
+    matchMedia('(max-width: 720px)').matches
+  )
+    event.target
+      .closest('tr')
+      ?.querySelector<HTMLButtonElement>('[data-action="read"]')
+      ?.click();
+  const target = event.target.closest<HTMLElement>('[data-action]');
   if (!target) return;
   const key = target.dataset.key ?? '';
   if (target.dataset.action === 'group')
-    selectGroup(key, event.ctrlKey || event.metaKey, event.shiftKey);
+    selectGroup(
+      key,
+      event.ctrlKey || event.metaKey || addsFamily(key),
+      event.shiftKey,
+    );
   if (target.dataset.action === 'toggle') {
     view.selected = view.selected.includes(key)
       ? view.selected.filter((item) => item !== key)
@@ -389,6 +412,14 @@ control<HTMLButtonElement>('#select-all').onclick = () => {
   ];
   selectionChanged();
 };
+control<HTMLButtonElement>('#select-several').onclick = (event) => {
+  const toggle = event.currentTarget as HTMLButtonElement;
+  toggle.setAttribute(
+    'aria-pressed',
+    String(toggle.getAttribute('aria-pressed') !== 'true'),
+  );
+};
+control<HTMLSelectElement>('#move-target').onchange = render;
 control<HTMLSelectElement>('#project').onchange = (event) => {
   view.project = (event.target as HTMLSelectElement).value;
   view.page = 0;
@@ -427,9 +458,17 @@ control<HTMLTextAreaElement>('#message').oninput = (event) => {
 };
 control<HTMLButtonElement>('#create-group').onclick = () => saveGroup(true);
 control<HTMLButtonElement>('#save-group').onclick = () => saveGroup(false);
-control<HTMLButtonElement>('#delete-group').onclick = () => {
-  const ids = selectedFamilyIds(view);
-  if (ids.length) void act({ action: 'delete-groups', ids });
+const deleteGroup = control<HTMLButtonElement>('#delete-group');
+/** The first press asks and the second deletes; leaving the button takes the question back. */
+deleteGroup.onclick = () => {
+  view.confirmsDelete = !view.confirmsDelete;
+  if (view.confirmsDelete) render();
+  else void act({ action: 'delete-groups', ids: selectedFamilyIds(view) });
+};
+deleteGroup.onblur = () => {
+  if (!view.confirmsDelete) return;
+  view.confirmsDelete = false;
+  render();
 };
 // This click is the only path to a send request. Enter in the textarea stays a newline.
 control<HTMLButtonElement>('#send').onclick = () => {
@@ -468,7 +507,7 @@ for (const button of document.querySelectorAll<HTMLButtonElement>(
 ))
   button.onclick = () => showOverviewStatus(button.dataset.overviewStatus!);
 const refreshSearch = wireLiveSearch(view, render, (searchMessages) => {
-  void act({ action: 'set-dashboard-layout', layout: { searchMessages } });
+  keepLayoutChoice('searchMessages', searchMessages, view, act);
 });
 const phone = wirePhoneAccess(() => void refresh());
 const appUpdate = wireAppUpdate();
