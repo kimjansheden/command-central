@@ -1133,6 +1133,7 @@ dialog.reader[open] {
 .reader-image {
   margin: 0;
   min-width: 0;
+  overflow-x: auto;
 }
 .reader-image img {
   display: block;
@@ -1142,7 +1143,9 @@ dialog.reader[open] {
   border-radius: 8px;
   cursor: zoom-in;
 }
+/* A wide picture grows past the message and scrolls sideways in its own box. */
 .reader-image img.expanded {
+  max-width: none;
   max-height: none;
   cursor: zoom-out;
 }

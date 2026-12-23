@@ -6,13 +6,15 @@ import { postJson } from './transport';
  * Pictures in the reading view. A message or tool call names an image by path
  * on the computer (an attached file, a screenshot the agent made); the server
  * returns the file as base64 and the view draws it under the text. Each path
- * is read once per page load, whether it succeeded or not.
+ * is read once per page load; one that failed is read again when a chat is opened.
  */
 
 type ImageReply = { name: string; mime: string; data: string };
 type Loaded = { src: string; name: string } | { failure: string };
 
 const loaded = new Map<string, Promise<Loaded>>();
+/** The paths whose read failed since a chat was last opened. */
+const failed = new Set<string>();
 
 function fileName(file: string): string {
   return file.split('\\').at(-1) ?? file;
@@ -50,6 +52,8 @@ function figure(file: string): HTMLElement {
   }
   void result.then((outcome) => {
     if ('failure' in outcome) {
+      failed.add(file);
+      item.dataset.failed = file;
       note.textContent = `${fileName(file)}: ${outcome.failure}`;
       return;
     }
@@ -70,6 +74,14 @@ function figure(file: string): HTMLElement {
     item.replaceChildren(image, caption);
   });
   return item;
+}
+
+/** Asks again for the pictures that could not be read, those shown in `list` right away. */
+export function retryFailedImages(list: HTMLElement): void {
+  for (const file of failed) loaded.delete(file);
+  failed.clear();
+  for (const item of list.querySelectorAll<HTMLElement>('[data-failed]'))
+    item.replaceWith(figure(item.dataset.failed ?? ''));
 }
 
 /** The pictures named in `sources`, or null when they name none. */

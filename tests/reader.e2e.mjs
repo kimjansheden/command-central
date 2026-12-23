@@ -612,3 +612,220 @@ test('a text selection in the reading view is left alone while the chat keeps up
     await fixture.close();
   }
 });
+
+test('a link that is no web or mail address is only its text', async () => {
+  const fixture = await openFixture();
+  try {
+    fixture.data.conversations[
+      'codex:50000000-0000-4000-8000-000000000001'
+    ].push({
+      id: 'synthetic-links',
+      kind: 'assistant',
+      text: 'See [the web](https://example.test/a), [mail](mailto:someone@example.test), [drive](C:/synthetic/one.ts:12), [rooted](/C:/synthetic/tv%C3%A5.md#L3), [relative](README.md), [file](file:///c:/synthetic.txt) and [script](javascript:window.injected=1).',
+      atMs: 3000,
+    });
+    const page = await fixture.browser.newPage();
+    page.setDefaultTimeout(10000);
+    await page.goto(fixture.url);
+    await page
+      .getByRole('button', { name: 'Läs Synthetic first task', exact: true })
+      .click();
+    const message = page.locator('.reader-text').last();
+    await message.getByText('See the web', { exact: false }).waitFor();
+    assert.equal(
+      (await message.textContent()).trim(),
+      'See the web, mail, drive, rooted, relative, file and script.',
+    );
+    assert.deepEqual(
+      await message
+        .getByRole('link')
+        .evaluateAll((links) =>
+          links.map((link) => [link.getAttribute('href'), link.target]),
+        ),
+      [
+        ['https://example.test/a', '_blank'],
+        ['mailto:someone@example.test', '_blank'],
+      ],
+    );
+    assert.deepEqual(
+      await message
+        .locator('[title]')
+        .evaluateAll((texts) =>
+          texts.map((element) => [element.textContent, element.title]),
+        ),
+      [
+        ['drive', 'C:/synthetic/one.ts:12'],
+        ['rooted', '/C:/synthetic/två.md#L3'],
+        ['relative', 'README.md'],
+        ['file', 'file:///c:/synthetic.txt'],
+        ['script', 'javascript:window.injected=1'],
+      ],
+    );
+    // A tap on such a text stays on the page.
+    await message.getByText('relative', { exact: true }).click();
+    assert.equal(new URL(page.url()).pathname, '/');
+    assert.equal(page.context().pages().length, 1);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('an enlarged wide picture scrolls sideways in its own box', async () => {
+  const fixture = await openFixture();
+  try {
+    fixture.data.conversations[
+      'codex:50000000-0000-4000-8000-000000000001'
+    ].push({
+      id: 'synthetic-wide',
+      kind: 'assistant',
+      text: 'Synthetic wide picture `C:\\synthetic\\wide.png`',
+      atMs: 3000,
+    });
+    const page = await fixture.browser.newPage({
+      viewport: { width: 393, height: 851 },
+    });
+    page.setDefaultTimeout(10000);
+    await page.goto(fixture.url);
+    const data = await page.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 1600;
+      canvas.height = 400;
+      return canvas.toDataURL('image/png').split(',')[1];
+    });
+    await page.route('**/api/action', (route) =>
+      route.request().postDataJSON().action === 'image'
+        ? route.fulfill({ json: { name: 'wide.png', mime: 'image/png', data } })
+        : route.continue(),
+    );
+    await page
+      .getByRole('button', { name: 'Läs Synthetic first task', exact: true })
+      .click();
+    const picture = page.getByRole('img', { name: 'wide.png', exact: true });
+    const width = () =>
+      picture.evaluate((image) => image.getBoundingClientRect().width);
+    await picture.waitFor();
+    assert.ok((await width()) < 393, 'the picture first fits the screen');
+    await picture.click();
+    assert.ok((await width()) >= 1600, `the picture is ${await width()}px`);
+    assert.ok(
+      await page
+        .locator('.reader-image')
+        .evaluate((box) => box.scrollWidth > box.clientWidth),
+      'the picture scrolls sideways in its box',
+    );
+    assert.ok(
+      await page
+        .locator('.reader-messages')
+        .evaluate((list) => list.scrollWidth <= list.clientWidth),
+      'the message list does not scroll sideways',
+    );
+    await picture.click();
+    assert.ok((await width()) < 393, 'a second click makes it small again');
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('a picture that could not be fetched is asked for again when the chat is opened again', async () => {
+  const fixture = await openFixture();
+  const text = 'Synthetic picture `C:\\synthetic\\shot.png`';
+  try {
+    fixture.data.conversations[
+      'codex:50000000-0000-4000-8000-000000000001'
+    ].push({
+      id: 'synthetic-picture',
+      kind: 'assistant',
+      text,
+      atMs: 3000,
+    });
+    const page = await fixture.browser.newPage();
+    page.setDefaultTimeout(10000);
+    let connected = false;
+    let asked = 0;
+    await page.route('**/api/action', (route) => {
+      if (route.request().postDataJSON().action !== 'image')
+        return route.continue();
+      asked += 1;
+      return connected
+        ? route.fulfill({
+            json: {
+              name: 'shot.png',
+              mime: 'image/gif',
+              data: 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7',
+            },
+          })
+        : route.abort();
+    });
+    await page.goto(fixture.url);
+    const open = (title) =>
+      page.getByRole('button', { name: `Läs ${title}`, exact: true }).click();
+    const close = () => page.locator('#reader-close').click({ timeout: 10000 });
+    const failure = page.getByText('shot.png: Bilden kunde inte hämtas.', {
+      exact: true,
+    });
+    const picture = page.getByRole('img', { name: 'shot.png', exact: true });
+
+    // The same chat, closed and opened again.
+    await open('Synthetic first task');
+    await failure.waitFor();
+    await close();
+    await open('Synthetic first task');
+    await failure.waitFor();
+    await page.waitForFunction(() =>
+      document.querySelector('.reader-image[data-failed]'),
+    );
+    assert.equal(asked, 2);
+
+    // Another chat in between, now with the connection back.
+    await close();
+    await open('Synthetic second task');
+    await close();
+    connected = true;
+    await open('Synthetic first task');
+    await picture.waitFor();
+    assert.equal(await failure.count(), 0);
+    assert.equal(asked, 3);
+
+    // A picture that is shown is not asked for again.
+    await close();
+    await open('Synthetic first task');
+    await picture.waitFor();
+    assert.equal(asked, 3);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('a working chat without messages keeps one status text', async () => {
+  const fixture = await openFixture();
+  fixture.data.running = true;
+  try {
+    const page = await fixture.browser.newPage();
+    page.setDefaultTimeout(10000);
+    await page.goto(fixture.url);
+    await page
+      .getByRole('button', { name: 'Läs Synthetic second task', exact: true })
+      .click();
+    const status = page.locator('#reader-status');
+    await status
+      .getByText('Inga meddelanden att visa ännu.', { exact: true })
+      .waitFor();
+    await status.evaluate((element) => {
+      window.statusTexts = [];
+      new MutationObserver(() =>
+        window.statusTexts.push(element.textContent),
+      ).observe(element, { childList: true });
+    });
+    const reads = () =>
+      fixture.commands.filter((request) => request.action === 'conversation')
+        .length;
+    const before = reads();
+    while (reads() < before + 2) await page.waitForTimeout(200);
+    assert.deepEqual(
+      [...new Set(await page.evaluate(() => window.statusTexts))],
+      ['Inga meddelanden att visa ännu.'],
+    );
+  } finally {
+    await fixture.close();
+  }
+});

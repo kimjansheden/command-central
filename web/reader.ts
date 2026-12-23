@@ -18,10 +18,14 @@ import { icon, toolIconName } from './toolIcons';
 import { wireSkillPicker } from './skillPicker';
 import { enhanceTables } from './messageTables';
 import { addCopyButtons, withCopyButton } from './copyBlock';
-import { imagesWhenOpened, imageStrip } from './messageImages';
+import {
+  imagesWhenOpened,
+  imageStrip,
+  retryFailedImages,
+} from './messageImages';
 import {
   chosenFiles,
-  clearFiles,
+  setFiles,
   uploadFiles,
   wireAttachments,
 } from './attachments';
@@ -45,6 +49,33 @@ export const LIVE_INTERVAL_MS = 3000;
 /** How long the view keeps reading after a reply, until the chat's turn has started. */
 const REPLY_FOLLOW_MS = 60_000;
 
+/** One chat's reply: what is written, and how its last send went. Kept for every chat while the page lives. */
+type Draft = {
+  /** What was in the reply box when another chat was opened. */
+  text: string;
+  files: readonly File[];
+  replyId: string;
+  /** What the last send carried, removed from the reply box once its receipt is read; null when none is pending. */
+  sent: { message: string; settings: RequestedChoice } | null;
+  /** Why the last send or upload failed, or empty. */
+  failure: string;
+  /** Upload progress while the reply's files are uploaded, or empty. */
+  uploading: string;
+};
+
+function newDraft(): Draft {
+  return {
+    text: '',
+    files: [],
+    replyId: '',
+    sent: null,
+    failure: '',
+    uploading: '',
+  };
+}
+
+const drafts = new Map<string, Draft>();
+
 type Reader = {
   chatKey: string;
   /** How many times the view has been opened. */
@@ -54,14 +85,13 @@ type Reader = {
   after: string | null;
   running: boolean;
   loading: boolean;
+  /** Whether the chat has been read since it was opened. */
+  read: boolean;
+  /** Why the last read failed, or empty. */
   error: string;
-  replyId: string;
-  /** What the last send carried, removed from the reply box once its receipt is read; null when none is pending. */
-  sent: { message: string; settings: RequestedChoice } | null;
+  draft: Draft;
   /** Until when the view reads on for the turn a reply starts; 0 when no reply is followed. */
   followUntil: number;
-  /** Upload progress while the reply's files are uploaded, or empty. */
-  uploading: string;
   /** Activity groups and tool calls the reader has expanded. */
   expanded: Set<string>;
   /** Outcomes whose call is not loaded yet, applied when it is. */
@@ -77,11 +107,10 @@ const reader: Reader = {
   after: null,
   running: false,
   loading: false,
+  read: false,
   error: '',
-  replyId: '',
-  sent: null,
+  draft: newDraft(),
   followUntil: 0,
-  uploading: '',
   expanded: new Set(),
   results: new Map(),
   timer: null,
@@ -443,7 +472,7 @@ export function renderReader(view: BrowserView): void {
   const status = control('#reader-status');
   status.textContent = reader.error
     ? reader.error
-    : reader.loading && reader.items.length === 0
+    : !reader.read
       ? 'Läser samtalet…'
       : reader.items.length === 0
         ? 'Inga meddelanden att visa ännu.'
@@ -459,21 +488,23 @@ export function renderReader(view: BrowserView): void {
 function renderReply(view: BrowserView, chat: Chat | undefined): void {
   const reply = control<HTMLTextAreaElement>('#reader-reply');
   const send = control<HTMLButtonElement>('#reader-send');
+  const { draft } = reader;
   const receipt = view.snapshot?.receipts.find(
-    (item) => item.requestId === reader.replyId,
+    (item) => item.requestId === draft.replyId,
   );
   const result = receipt?.results.find((item) => item.key === reader.chatKey);
   // A receipt read later, by any snapshot, still clears the sent text; a new draft stays.
-  if (receipt && reader.sent !== null) {
+  if (receipt && draft.sent !== null) {
     if (
       result &&
       ['delivered', 'pending', 'accepted'].includes(result.status)
     ) {
-      if (reply.value === reader.sent.message) reply.value = '';
-      clearFiles();
-      clearReaderSettings(reader.sent.settings);
+      if (reply.value === draft.sent.message) reply.value = '';
+      setFiles([]);
+      clearReaderSettings(draft.sent.settings);
     }
-    reader.sent = null;
+    draft.sent = null;
+    draft.failure = '';
   }
   // A provider can store new settings when a reply is delivered and when a turn starts or ends.
   renderReaderSettings(
@@ -481,7 +512,9 @@ function renderReply(view: BrowserView, chat: Chat | undefined): void {
     `${reader.opened}|${reader.running}|${result?.status ?? ''}`,
     () => renderReader(view),
   );
-  const busy = view.busy || !!reader.uploading;
+  // An upload is the start of a send, and only one request runs at a time, whichever chat it is for.
+  const busy =
+    view.busy || [...drafts.values()].some((other) => other.uploading);
   send.disabled =
     busy ||
     !chat ||
@@ -490,13 +523,10 @@ function renderReply(view: BrowserView, chat: Chat | undefined): void {
     (!reply.value.trim() && chosenFiles().length === 0);
   control<HTMLButtonElement>('#reader-attach').disabled =
     busy || !chat || !!chat.replyUnavailableReason;
-  setText(
-    send,
-    reader.uploading || (view.busy ? 'Begäran pågår…' : 'Skicka svar'),
-  );
+  setText(send, draft.uploading || (busy ? 'Begäran pågår…' : 'Skicka svar'));
   const lastResult =
     result ??
-    (!reader.replyId
+    (!draft.replyId
       ? view.snapshot?.receipts
           .findLast((item) =>
             item.results.some((entry) => entry.key === reader.chatKey),
@@ -505,11 +535,12 @@ function renderReply(view: BrowserView, chat: Chat | undefined): void {
       : undefined);
   setText(
     control('#reader-receipt'),
-    lastResult
-      ? `Leveranskvitto: ${deliveryLabel(lastResult)}`
-      : reader.replyId
-        ? 'Leveranskvitto: Inväntar svar från servern'
-        : (chat?.replyUnavailableReason ?? ''),
+    draft.failure ||
+      (lastResult
+        ? `Leveranskvitto: ${deliveryLabel(lastResult)}`
+        : draft.replyId
+          ? 'Leveranskvitto: Inväntar svar från servern'
+          : (chat?.replyUnavailableReason ?? '')),
   );
 }
 
@@ -522,7 +553,7 @@ function stopLive(): void {
 function followsUnconfirmedReply(view: BrowserView): boolean {
   if (Date.now() >= reader.followUntil) return false;
   const status = view.snapshot?.receipts
-    .find((item) => item.requestId === reader.replyId)
+    .find((item) => item.requestId === reader.draft.replyId)
     ?.results.find((item) => item.key === reader.chatKey)?.status;
   return status === undefined || status === 'pending' || status === 'sending';
 }
@@ -558,6 +589,7 @@ async function load(view: BrowserView, changes: boolean): Promise<void> {
     );
     if (chatKey !== reader.chatKey) return;
     apply(page);
+    reader.read = true;
     reader.error = '';
     // A delivery receipt can arrive before the provider records the reply.
     if (followsUnconfirmedReply(view)) void reloadSnapshot();
@@ -566,9 +598,11 @@ async function load(view: BrowserView, changes: boolean): Promise<void> {
       reader.error =
         'Kunde inte läsa samtalet. Tidigare visade meddelanden behålls.';
   } finally {
-    reader.loading = false;
-    renderReader(view);
-    if (chatKey === reader.chatKey) scheduleLive(view);
+    if (chatKey === reader.chatKey) {
+      reader.loading = false;
+      renderReader(view);
+      scheduleLive(view);
+    }
   }
 }
 
@@ -589,10 +623,13 @@ async function loadOlder(view: BrowserView): Promise<void> {
     applyResults(page.results);
     reader.error = '';
   } catch {
-    reader.error = 'Kunde inte läsa äldre meddelanden. Försök igen.';
+    if (chatKey === reader.chatKey)
+      reader.error = 'Kunde inte läsa äldre meddelanden. Försök igen.';
   } finally {
-    reader.loading = false;
-    renderReader(view);
+    if (chatKey === reader.chatKey) {
+      reader.loading = false;
+      renderReader(view);
+    }
   }
 }
 
@@ -604,6 +641,27 @@ export function refreshReader(view: BrowserView): void {
     reader.timer === null
   )
     void load(view, false);
+}
+
+/** Puts the open chat's reply away and takes out the reply of the chat that is opened. */
+function switchDraft(chatKey: string): void {
+  const reply = control<HTMLTextAreaElement>('#reader-reply');
+  const { draft } = reader;
+  draft.text = reply.value;
+  draft.files = chosenFiles();
+  // A settled reply is found among the chat's receipts, where a later one may have followed it.
+  if (draft.sent === null) draft.replyId = '';
+  reader.draft = drafts.get(chatKey) ?? newDraft();
+  drafts.set(chatKey, reader.draft);
+  reply.value = reader.draft.text;
+  setFiles(reader.draft.files);
+}
+
+/** Redraws after the reply was edited: it is a new reply, so how the last one failed no longer applies. */
+function replyEdited(view: BrowserView): void {
+  if (reader.draft.failure)
+    Object.assign(reader.draft, { failure: '', replyId: '', sent: null });
+  renderReader(view);
 }
 
 export function wireReader(
@@ -622,25 +680,23 @@ export function wireReader(
     const key = target?.dataset.key;
     if (!key) return;
     if (key !== reader.chatKey) {
+      switchDraft(key);
       Object.assign(reader, {
         chatKey: key,
         items: [],
         before: null,
         after: null,
         running: false,
+        read: false,
         error: '',
-        replyId: '',
-        sent: null,
         followUntil: 0,
-        uploading: '',
         expanded: new Set(),
         results: new Map(),
       });
       drawn = new Map();
       control('#reader-messages').replaceChildren();
-      reply.value = '';
-      clearFiles();
     }
+    retryFailedImages(control('#reader-messages'));
     reader.opened += 1;
     dialog.showModal();
     void load(view, false);
@@ -672,7 +728,7 @@ export function wireReader(
   control<HTMLButtonElement>('#reader-close').onclick = () => dialog.close();
   control<HTMLButtonElement>('#reader-older').onclick = () =>
     void loadOlder(view);
-  reply.oninput = () => renderReader(view);
+  reply.oninput = () => replyEdited(view);
   wireSkillPicker(
     reply,
     () => {
@@ -681,37 +737,49 @@ export function wireReader(
       );
       return chat && chatProvider(chat.source);
     },
-    () => renderReader(view),
+    () => replyEdited(view),
   );
   // This click is the only path to a reply. Enter in the textarea stays a newline.
-  wireAttachments(() => renderReader(view));
+  wireAttachments(() => replyEdited(view));
   control<HTMLButtonElement>('#reader-send').onclick = async () => {
     const message = reply.value;
-    if (!message.trim() && chosenFiles().length === 0) return;
+    const files = chosenFiles();
+    if (!message.trim() && files.length === 0) return;
+    // Another chat can be opened during the upload and the send, so everything the reply needs is taken now.
+    const { chatKey, draft } = reader;
     const settings = chosenSettings();
+    Object.assign(draft, { replyId: '', sent: null, failure: '' });
     let attachments: string[] = [];
     try {
-      attachments = await uploadFiles((done, total) => {
-        reader.uploading = `Laddar upp fil ${done + 1} av ${total}…`;
+      attachments = await uploadFiles(files, (done, total) => {
+        draft.uploading = `Laddar upp fil ${done + 1} av ${total}…`;
         renderReader(view);
       });
     } catch {
-      reader.error = 'Filerna kunde inte laddas upp. Inget skickades.';
+      draft.failure = 'Filerna kunde inte laddas upp. Inget skickades.';
       return;
     } finally {
-      reader.uploading = '';
+      draft.uploading = '';
       renderReader(view);
     }
-    reader.replyId = crypto.randomUUID();
-    reader.sent = { message, settings };
+    const requestId = crypto.randomUUID();
+    Object.assign(draft, { replyId: requestId, sent: { message, settings } });
     await act({
       action: 'send',
-      requestId: reader.replyId,
-      chatKeys: [reader.chatKey],
+      requestId,
+      chatKeys: [chatKey],
       message,
       ...(attachments.length ? { attachments } : {}),
       ...settings,
     });
+    if (!view.snapshot?.receipts.some((item) => item.requestId === requestId))
+      // The dashboard is still busy only when it was already doing something else.
+      draft.failure = view.busy
+        ? 'En annan begäran pågick. Inget skickades. Skicka svaret igen.'
+        : view.notice ||
+          'Svaret kunde inte bekräftas. Läs samtalet innan du skickar igen.';
+    // What follows is about the open chat, which may be another one by now.
+    if (draft !== reader.draft) return;
     reader.followUntil = Date.now() + REPLY_FOLLOW_MS;
     renderReader(view);
     void load(view, true);

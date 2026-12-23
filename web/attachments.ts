@@ -2,8 +2,8 @@ import { control, text } from './dom';
 import { postJson } from './transport';
 
 /**
- * Files chosen for the next reply. Each file is uploaded on its own before
- * the reply is sent, and the reply carries the ids the server returns. A
+ * Files chosen for the reply to the open chat. Each file is uploaded on its own
+ * before the reply is sent, and the reply carries the ids the server returns. A
  * reply's files stay chosen until its delivery receipt is read, like its text.
  */
 
@@ -11,7 +11,7 @@ import { postJson } from './transport';
 export const MAX_FILE_BYTES = 50 * 1024 * 1024;
 const MAX_FILES = 10;
 
-let chosen: File[] = [];
+let chosen: readonly File[] = [];
 let notice = '';
 
 function size(bytes: number): string {
@@ -23,8 +23,9 @@ export function chosenFiles(): readonly File[] {
   return chosen;
 }
 
-export function clearFiles(): void {
-  chosen = [];
+/** Replaces the chosen files, as when another chat's reply is taken up. */
+export function setFiles(files: readonly File[]): void {
+  chosen = files;
   notice = '';
   renderFiles();
 }
@@ -92,13 +93,14 @@ function base64(file: File): Promise<string> {
   });
 }
 
-/** Uploads the chosen files in order and returns their ids; throws when one fails. */
+/** Uploads the files in order and returns their ids; throws when one fails. */
 export async function uploadFiles(
+  files: readonly File[],
   progress: (done: number, total: number) => void,
 ): Promise<string[]> {
   const ids: string[] = [];
-  for (const file of chosen) {
-    progress(ids.length, chosen.length);
+  for (const file of files) {
+    progress(ids.length, files.length);
     const response = await postJson('api/attachments', {
       name: file.name,
       type: file.type,
