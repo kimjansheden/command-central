@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
-import writeFileAtomic from 'write-file-atomic';
+import { writeWholeFile } from './wholeFile';
 import { dispatchCentral } from './dispatch';
 import type { CentralConfig, CentralRequest } from './config';
 import { centralConfigDigest } from './config';
@@ -151,7 +151,7 @@ export async function startCentralWeb(
     context.origin = `http://127.0.0.1:${address.port}`;
     if (remoteServer && config.remote)
       await listen(remoteServer, options.remotePort ?? config.remote.port);
-    await writeFileAtomic(
+    await writeWholeFile(
       path.join(config.dataDir, 'web-server.json'),
       JSON.stringify({
         url: context.origin,

@@ -1,6 +1,6 @@
 import { readFile, stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import writeFileAtomic from 'write-file-atomic';
+import { writeWholeFile } from './wholeFile';
 import { z } from 'zod';
 import type { CentralConfig } from './config';
 import type { Chat } from '../types';
@@ -29,7 +29,7 @@ export async function updateNativeMetadata(
     (await readFile(file, 'utf8')) !== raw
   )
     throw new Error('Native metadata changed');
-  await writeFileAtomic(file, `${JSON.stringify(record)}\n`);
+  await writeWholeFile(file, `${JSON.stringify(record)}\n`);
   const saved = z
     .record(z.string(), z.unknown())
     .parse(JSON.parse(await readFile(file, 'utf8')));

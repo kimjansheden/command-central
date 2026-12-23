@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { cp, readFile } from 'node:fs/promises';
 import path from 'node:path';
-import writeFileAtomic from 'write-file-atomic';
+import { writeWholeFile } from './wholeFile';
 import {
   centralConfigFile,
   requireOrderRegisterDir,
@@ -31,7 +31,7 @@ async function persistLocation(file: string, directory: string): Promise<void> {
     (await readFile(file, 'utf8')).replace(/^\uFEFF/, ''),
   ) as Record<string, unknown>;
   settings['orderRegisterDir'] = directory;
-  await writeFileAtomic(file, `${JSON.stringify(settings, null, 2)}\n`);
+  await writeWholeFile(file, `${JSON.stringify(settings, null, 2)}\n`);
 }
 
 /**

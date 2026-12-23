@@ -1,6 +1,6 @@
 import { open, readFile, readdir, unlink } from 'node:fs/promises';
 import path from 'node:path';
-import writeFileAtomic from 'write-file-atomic';
+import { writeWholeFile } from './wholeFile';
 import { z } from 'zod';
 import { GroupSchema, type CentralConfig, type CentralGroup } from './config';
 
@@ -31,7 +31,7 @@ export async function writeCentralJson(
   name: string,
   value: unknown,
 ): Promise<void> {
-  await writeFileAtomic(
+  await writeWholeFile(
     path.join(config.dataDir, name),
     `${JSON.stringify(value)}\n`,
   );
