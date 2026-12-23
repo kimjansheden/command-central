@@ -17,6 +17,8 @@ const Model = z.object({
   efforts: z.array(z.string()),
   /** The full model id the entry stands for, when the provider lists an alias. */
   resolvesTo: z.string().optional(),
+  /** Codex lets this account turn Daybreak on and off with the model. */
+  daybreak: z.boolean().optional(),
 });
 export const ProviderCatalog = z.object({
   models: z.array(Model),
@@ -26,7 +28,15 @@ export const ProviderCatalog = z.object({
   defaultModel: z.string().optional(),
 });
 
-/** Parses only selectable models and their declared effort values from Codex's account-bound cache. */
+/** Codex names one program per level of Daybreak, and `standard` for none. */
+function offersDaybreak(programs: string[]): boolean {
+  return (
+    programs.includes('standard') &&
+    programs.some((program) => program.startsWith('daybreak'))
+  );
+}
+
+/** Parses only selectable models and their declared choices from Codex's account-bound cache. */
 export function codexCatalog(value: unknown): z.infer<typeof ProviderCatalog> {
   const cached = z
     .object({
@@ -37,6 +47,9 @@ export function codexCatalog(value: unknown): z.infer<typeof ProviderCatalog> {
           display_name: z.string(),
           visibility: z.string(),
           supported_reasoning_levels: z.array(z.object({ effort: z.string() })),
+          available_access_programs: z
+            .object({ cyber: z.array(z.string()) })
+            .nullish(),
         }),
       ),
     })
@@ -50,6 +63,9 @@ export function codexCatalog(value: unknown): z.infer<typeof ProviderCatalog> {
         id: model.slug,
         label: model.display_name,
         efforts: model.supported_reasoning_levels.map((level) => level.effort),
+        ...(offersDaybreak(model.available_access_programs?.cyber ?? [])
+          ? { daybreak: true }
+          : {}),
       })),
   };
 }
@@ -214,15 +230,21 @@ export function readProviderCatalog(
   return loading;
 }
 
-/** Pins an effort-only request to the declared default; unknown or incompatible defaults never discard effort. */
+/** Pins a request without a model to the declared default; unknown or incompatible defaults never discard a choice. */
 export function resolveProviderChoice<
-  T extends { model?: string | undefined; effort?: string | undefined },
+  T extends {
+    model?: string | undefined;
+    effort?: string | undefined;
+    daybreak?: boolean | undefined;
+  },
 >(catalog: z.infer<typeof ProviderCatalog>, request: T): T {
-  if (!request.model && !request.effort) return request;
+  if (!request.model && !request.effort && !request.daybreak) return request;
   const id = request.model || catalog.defaultModel;
   const model = catalog.models.find((entry) => entry.id === id);
   if (!model || (request.effort && !model.efforts.includes(request.effort)))
     throw new Error('Model or effort unavailable');
+  if (request.daybreak && !model.daybreak)
+    throw new Error('Daybreak unavailable');
   return model.id === request.model ? request : { ...request, model: model.id };
 }
 
@@ -231,7 +253,7 @@ export async function validateProviderChoice(
   config: CentralConfig,
   request: Extract<CentralRequest, { action: 'create-chat' }>,
 ) {
-  if (!request.model && !request.effort) return request;
+  if (!request.model && !request.effort && !request.daybreak) return request;
   return resolveProviderChoice(
     await readProviderCatalog(config, request.provider, request.folder),
     request,

@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
 import type { CentralConfig } from './config';
+import { DaybreakOutcome, daybreakNote } from './daybreak';
 import type { CentralReceipt } from './storage';
 
 const exec = promisify(execFile);
@@ -86,12 +87,35 @@ const DeliverySchema = z.object({
     ])
     .transform((status) => (status === 'sent' ? 'accepted' : status)),
   id: z.string().optional(),
+  reason: z.string().optional(),
+  daybreak: DaybreakOutcome.optional(),
 });
+
+/** Why the bridge sent nothing, for the reasons that concern a choice made with the message. */
+const REFUSALS: Record<string, string> = {
+  'chat-running':
+    'Chatten arbetar. Ändra Daybreak när den är klar med sin omgång.',
+  'daybreak-not-set': 'Codex tog inte emot Daybreak-valet för chatten.',
+};
+
+/** The part of a bridge result that a receipt keeps, with a refused or unused choice explained. */
+function deliveryOutcome({
+  reason = '',
+  daybreak,
+  ...delivery
+}: z.infer<typeof DeliverySchema>) {
+  const refusal = REFUSALS[reason];
+  if (delivery.status === 'undeliverable' && refusal)
+    return { ...delivery, status: 'blocked' as const, reason: refusal };
+  const note = daybreakNote(daybreak);
+  return note ? { ...delivery, note } : delivery;
+}
 
 /**
  * Reuses mailbox_send's wake, signing and receipt contract; caller role guards
  * remain active. `turnArguments` are bridge options for the turn the message
  * starts, such as a Codex thread's model or how an ended session is resumed.
+ * A choice that the turn cannot take is reported as blocked, with nothing sent.
  */
 export async function deliverCentralMessage(
   config: CentralConfig,
@@ -138,7 +162,7 @@ export async function deliverCentralMessage(
     '2',
     '--json',
   ]);
-  return DeliverySchema.parse(JSON.parse(stdout));
+  return deliveryOutcome(DeliverySchema.parse(JSON.parse(stdout)));
 }
 
 /** Confirms OS launcher startup without waiting for the provider application's lifetime. */

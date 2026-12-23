@@ -270,6 +270,25 @@ it('sends a Codex switch with the reply itself', async () => {
   ]);
 });
 
+it('sends a Codex Daybreak choice with the reply and records what Codex made of it', async () => {
+  vi.mocked(deliverCentralMessage).mockResolvedValue({
+    status: 'accepted',
+    note: 'Synthetic note',
+  });
+  const result = await dispatchCentral(config, { ...request, daybreak: false });
+  expect(vi.mocked(deliverCentralMessage).mock.calls[0]?.[6]).toEqual([
+    '--daybreak',
+    'off',
+  ]);
+  expect(result).toMatchObject({
+    results: [{ status: 'accepted', note: 'Synthetic note' }],
+  });
+  // The recorded receipt keeps the note for a retried request.
+  expect(
+    await dispatchCentral(config, { ...request, daybreak: false }),
+  ).toEqual(result);
+});
+
 it('refuses an unavailable choice before anything is recorded, switched or sent', async () => {
   vi.mocked(validateChatSettings).mockRejectedValue(
     new Error('Model or effort unavailable'),
@@ -347,4 +366,23 @@ it('accepts a choice for exactly one recipient', () => {
   expect(accepts(several, {})).toBe(true);
   expect(accepts(several, { model: 'synthetic' })).toBe(false);
   expect(accepts(several, { effort: 'low' })).toBe(false);
+  expect(accepts([request.chatKeys[0]!], { daybreak: false })).toBe(true);
+  expect(accepts(several, { daybreak: false })).toBe(false);
+});
+
+it('accepts a Daybreak choice for a new chat only with Codex', () => {
+  const accepts = (provider: string) =>
+    CentralRequestSchema.safeParse({
+      action: 'create-chat',
+      requestId: request.requestId,
+      provider,
+      folder: config.dataDir,
+      prompt: 'Synthetic assignment',
+      daybreak: true,
+    }).success;
+  expect(['codex', 'claude', 'gemini'].map(accepts)).toEqual([
+    true,
+    false,
+    false,
+  ]);
 });

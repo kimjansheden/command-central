@@ -96,6 +96,7 @@ function syntheticProviderCatalog(request) {
         id: `synthetic-${request.provider}`,
         label: 'Synthetic model',
         efforts: ['low', 'high'],
+        ...(request.provider === 'codex' ? { daybreak: true } : {}),
       },
       {
         id: `synthetic-${request.provider}-automatic`,

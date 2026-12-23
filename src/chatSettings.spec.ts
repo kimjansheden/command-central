@@ -40,7 +40,12 @@ beforeEach(async () => {
     fetchedAtMs: 1000,
     defaultModel: 'synthetic-large',
     models: [
-      { id: 'synthetic-large', label: 'Large', efforts: ['low', 'xhigh'] },
+      {
+        id: 'synthetic-large',
+        label: 'Large',
+        efforts: ['low', 'xhigh'],
+        daybreak: true,
+      },
       { id: 'synthetic-small', label: 'Small', efforts: ['low', 'high'] },
       { id: 'synthetic-plain', label: 'Plain', efforts: [] },
     ],
@@ -50,16 +55,25 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-function storeCodex(model: string | null, effort: string | null): void {
+/** `daybreak` stands for the columns that a Codex version with the choice has. */
+function storeCodex(
+  model: string | null,
+  effort: string | null,
+  daybreak?: { source: string | null; saved: 0 | 1 | null },
+): void {
   const db = new DatabaseSync(path.join(root, 'state_5.sqlite'));
   db.exec(
-    'CREATE TABLE threads (id TEXT PRIMARY KEY, model TEXT, reasoning_effort TEXT)',
+    `CREATE TABLE threads (id TEXT PRIMARY KEY, model TEXT, reasoning_effort TEXT${daybreak ? ', thread_source TEXT, daybreak_enabled INTEGER' : ''})`,
   );
-  db.prepare('INSERT INTO threads VALUES (?, ?, ?)').run(
+  const values = [
     CODEX.slice('codex:'.length),
     model,
     effort,
-  );
+    ...(daybreak ? [daybreak.source, daybreak.saved] : []),
+  ];
+  db.prepare(
+    `INSERT INTO threads VALUES (${values.map(() => '?').join(', ')})`,
+  ).run(...values);
   db.close();
 }
 
@@ -86,6 +100,69 @@ it('reads what each provider has stored, with null for a value it does not recor
   expect(await readChatSettings(config, CLAUDE)).toEqual({
     model: 'synthetic-large',
     effort: null,
+  });
+});
+
+it.each([
+  ['user', 1, true],
+  ['user', 0, false],
+  [null, null, null],
+  ['agent_created_thread', 1, undefined],
+] as const)(
+  'reads the Daybreak choice of a Codex chat started by %s with %s saved as %s',
+  async (source, saved, daybreak) => {
+    storeCodex('synthetic-large', 'low', { source, saved });
+    expect((await readChatSettings(config, CODEX)).daybreak).toBe(daybreak);
+  },
+);
+
+it('turns Daybreak on only where the chat and its resulting model allow it', async () => {
+  storeCodex('synthetic-large', 'low', { source: 'user', saved: null });
+  expect(await validate(CODEX, { daybreak: true })).toEqual({ daybreak: true });
+  expect(await validate(CODEX, { daybreak: false })).toEqual({
+    daybreak: false,
+  });
+  await expect(
+    validate(CODEX, { model: 'synthetic-small', daybreak: true }),
+  ).rejects.toThrow('Daybreak unavailable');
+  expect(
+    await validate(CODEX, { model: 'synthetic-small', daybreak: false }),
+  ).toEqual({ model: 'synthetic-small', daybreak: false });
+  await storeClaude({ model: 'synthetic-large' });
+  await expect(validate(CLAUDE, { daybreak: false })).rejects.toThrow(
+    'Daybreak unavailable',
+  );
+});
+
+it('does not hold a level the chat keeps against a Daybreak choice', async () => {
+  storeCodex('synthetic-large', 'ultra', { source: 'user', saved: 1 });
+  expect(await validate(CODEX, { daybreak: false })).toEqual({
+    daybreak: false,
+  });
+});
+
+it('ends Daybreak when the chat gets a model without it', async () => {
+  storeCodex('synthetic-large', 'low', { source: 'user', saved: 1 });
+  expect(await validate(CODEX, { model: 'synthetic-small' })).toEqual({
+    model: 'synthetic-small',
+    daybreak: false,
+  });
+  expect(await validate(CODEX, { effort: 'xhigh' })).toEqual({
+    effort: 'xhigh',
+  });
+});
+
+it('refuses a Daybreak choice in a chat where Codex follows none', async () => {
+  storeCodex('synthetic-large', 'low', {
+    source: 'agent_created_thread',
+    saved: 1,
+  });
+  for (const daybreak of [true, false])
+    await expect(validate(CODEX, { daybreak })).rejects.toThrow(
+      'Daybreak unavailable',
+    );
+  expect(await validate(CODEX, { model: 'synthetic-small' })).toEqual({
+    model: 'synthetic-small',
   });
 });
 
@@ -170,6 +247,11 @@ it('gives the bridge only the chosen values for a Codex turn', () => {
   expect(
     codexTurnArguments({ model: 'synthetic-small', effort: 'low' }),
   ).toEqual(['--model', 'synthetic-small', '--thinking', 'low']);
+  expect(codexTurnArguments({ daybreak: true })).toEqual(['--daybreak', 'on']);
+  expect(codexTurnArguments({ daybreak: false })).toEqual([
+    '--daybreak',
+    'off',
+  ]);
 });
 
 it('refuses every choice when the catalog cannot be read', async () => {

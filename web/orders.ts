@@ -332,6 +332,7 @@ async function refreshOrders(
         owner.archived,
         owner.model,
         owner.effort,
+        owner.daybreak,
       ]),
       view.scan.phase,
     ]);

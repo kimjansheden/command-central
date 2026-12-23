@@ -178,10 +178,11 @@ export const DashboardLayoutSchema = z.object({
   searchMessages: z.boolean(),
 });
 
-/** A requested model and reasoning level; the provider's catalog decides whether they are offered. */
+/** A requested model, reasoning level and Codex Daybreak choice; the provider's catalog decides whether they are offered. */
 const SettingsChoice = {
   model: z.string().min(1).max(100).optional(),
   effort: z.string().min(1).max(32).optional(),
+  daybreak: z.boolean().optional(),
 };
 
 export const CentralRequestSchema = z.discriminatedUnion('action', [
@@ -291,16 +292,22 @@ export const CentralRequestSchema = z.discriminatedUnion('action', [
     id: z.string().min(1),
     name: z.string().trim().min(1).max(80),
   }),
-  z.object({
-    action: z.literal('create-chat'),
-    requestId: z.uuid(),
-    provider: z.enum(['claude', 'codex', 'gemini']),
-    folder: absolutePath,
-    title: z.string().trim().max(120).optional(),
-    prompt: z.string().trim().min(1).max(20000),
-    familyId: z.string().min(1).optional(),
-    ...SettingsChoice,
-  }),
+  z
+    .object({
+      action: z.literal('create-chat'),
+      requestId: z.uuid(),
+      provider: z.enum(['claude', 'codex', 'gemini']),
+      folder: absolutePath,
+      title: z.string().trim().max(120).optional(),
+      prompt: z.string().trim().min(1).max(20000),
+      familyId: z.string().min(1).optional(),
+      ...SettingsChoice,
+    })
+    .refine(
+      (request) =>
+        request.daybreak === undefined || request.provider === 'codex',
+      { message: 'Daybreak applies to Codex' },
+    ),
   z.object({ action: z.literal('chat-settings'), chatKey: ChatKey }),
   z.object({ action: z.literal('open'), chatKey: ChatKey }),
   z.object({ action: z.literal('image'), path: absolutePath }),
@@ -337,8 +344,9 @@ export const CentralRequestSchema = z.discriminatedUnion('action', [
     )
     .refine(
       (request) =>
-        (!request.model && !request.effort) || request.chatKeys.length === 1,
-      { message: 'Model and effort apply to one chat at a time' },
+        (!request.model && !request.effort && request.daybreak === undefined) ||
+        request.chatKeys.length === 1,
+      { message: 'Model, effort and Daybreak apply to one chat at a time' },
     ),
 ]);
 export type CentralRequest = z.infer<typeof CentralRequestSchema>;

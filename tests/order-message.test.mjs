@@ -16,7 +16,14 @@ test('native reminder adapter forwards model and thinking as API fields and neve
     await writeFile(
       path.join(directory, 'scripts/codex_app.mjs'),
       `export const discoverAppPipe = () => 'synthetic-pipe';
-export async function callAppTool(pipe, tool, args, context) { return {pipe, tool, args, context}; }`,
+export async function callAppTool(pipe, tool, args, context) { return {pipe, tool, args, context, prepared: globalThis.prepared}; }`,
+    );
+    await writeFile(
+      path.join(directory, 'scripts/codex_daybreak.mjs'),
+      `export async function prepareDaybreak(thread, choice, call) {
+  if (choice === true) throw new Error('synthetic refusal');
+  globalThis.prepared = { thread, choice, reads: (await call('read_thread', {})).tool };
+}`,
     );
     const invoke = (input) =>
       new Promise((resolve, reject) => {
@@ -54,6 +61,7 @@ export async function callAppTool(pipe, tool, args, context) { return {pipe, too
           thinking: 'ultra',
         },
         context: { threadId: caller },
+        prepared: { thread: target, choice: null, reads: 'read_thread' },
       },
     });
     const retained = await invoke({
@@ -64,6 +72,19 @@ export async function callAppTool(pipe, tool, args, context) { return {pipe, too
       threadId: target,
       prompt: 'Keep current settings',
     });
+    // The choice is prepared before the message, which has no field for it.
+    const ended = await invoke({
+      nativeId: target,
+      prompt: 'Example reminder',
+      daybreak: false,
+    });
+    assert.equal(ended.result.prepared.choice, false);
+    assert.equal('daybreak' in ended.result.args, false);
+    // A choice that cannot take effect sends nothing.
+    assert.deepEqual(
+      await invoke({ nativeId: target, prompt: 'Example', daybreak: true }),
+      { ok: false },
+    );
   } finally {
     assert.equal(
       path.dirname(path.resolve(directory)),

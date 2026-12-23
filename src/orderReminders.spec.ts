@@ -3,7 +3,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
-import { OrderRecord, type OrderOwner } from '../shared/orders';
+import {
+  OrderRecord,
+  ReminderReceipt,
+  type OrderOwner,
+} from '../shared/orders';
 import {
   ORDER_REPORT_SKILL,
   coordinationScope,
@@ -12,6 +16,7 @@ import {
   reminderScope,
   queueOrderReminder,
   readOrderReminder,
+  sendOrderReminder,
 } from './orderReminders';
 import { withOrders, putOrder, orderRows } from './orderStore';
 import { orderInventory } from './orderOwners';
@@ -102,6 +107,77 @@ afterEach(() => {
     );
     expect(path.basename(directory).startsWith('order-reminder-')).toBe(true);
     rmSync(path.resolve(directory), { recursive: true, force: true });
+  }
+});
+
+it.each([
+  // [the owner's saved choice, requested, sent]
+  [true, {}, undefined],
+  [true, { model: 'example-model' }, undefined],
+  [true, { model: 'plain-model' }, false],
+  [false, { model: 'plain-model' }, undefined],
+  [null, { daybreak: true }, true],
+  [true, { model: 'plain-model', daybreak: false }, false],
+] as const)(
+  'a reminder to an owner with Daybreak saved as %s that asks for %j is sent with %s',
+  async (daybreak, choice, sent) => {
+    const config = fixture();
+    vi.mocked(readProviderCatalog).mockResolvedValue({
+      models: [
+        {
+          id: 'example-model',
+          label: 'Example',
+          efforts: [],
+          daybreak: true,
+        },
+        { id: 'plain-model', label: 'Plain', efforts: [] },
+      ],
+      source: 'fixture',
+      fetchedAtMs: 1000,
+    });
+    vi.mocked(readJsonProcess).mockResolvedValue({ ok: true });
+    await sendOrderReminder(
+      config,
+      { ...owner, daybreak },
+      ReminderReceipt.parse({
+        id: randomUUID(),
+        ownerKey: owner.key,
+        orderIds: [],
+        createdAtMs: 1000,
+        updatedAtMs: 1000,
+        status: 'sending',
+        prompt: 'Example reminder',
+        ...choice,
+      }),
+    );
+    const input = vi.mocked(readJsonProcess).mock.calls[0]![1];
+    expect((JSON.parse(input) as { daybreak?: boolean }).daybreak).toBe(sent);
+  },
+);
+
+it('refuses a Daybreak choice that the owner or its model does not allow, before sending', async () => {
+  for (const daybreak of [undefined, true]) {
+    const config = fixture();
+    const input = order();
+    vi.mocked(orderInventory).mockResolvedValue({
+      owners: [{ ...owner, daybreak }],
+      chats: [],
+      errors: [],
+    });
+    withOrders(config, (db) => putOrder(db, input));
+    const send = vi.fn();
+    const { id } = queueOrderReminder(
+      config,
+      { requestId: randomUUID(), ownerKey: owner.key, daybreak: true },
+      send,
+    );
+    await vi.waitFor(() =>
+      expect(readOrderReminder(config, id)).toMatchObject({
+        status: 'failed',
+        error: 'Daybreak kan inte väljas för chatten och modellen.',
+      }),
+    );
+    expect(send).not.toHaveBeenCalled();
   }
 });
 

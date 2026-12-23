@@ -120,6 +120,7 @@ export const ReminderReceipt = z.object({
   ]),
   model: z.string().optional(),
   effort: z.string().optional(),
+  daybreak: z.boolean().optional(),
   observedModel: z.string().nullable().default(null),
   observedEffort: z.string().nullable().default(null),
   settingsVerified: z.boolean().default(false),
@@ -205,6 +206,7 @@ export const OrderCommand = z.discriminatedUnion('kind', [
     orderIds: z.array(z.uuid()).optional(),
     model: z.string().max(200).optional(),
     effort: z.string().max(40).optional(),
+    daybreak: z.boolean().optional(),
   }),
   z.object({
     kind: z.literal('coordinate'),
@@ -253,6 +255,8 @@ export type OrderOwner = {
   archived: boolean;
   model: string | null;
   effort: string | null;
+  /** The chat's Daybreak choice, null when it has none; absent where none is followed. */
+  daybreak?: boolean | null | undefined;
   settingsAtMs: number;
   canOverride: boolean;
   overrideReason: string;

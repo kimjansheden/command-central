@@ -2,22 +2,31 @@ import type { Chat } from '../types';
 import { control } from './dom';
 import {
   fetchCatalog,
+  NO_CHOICE,
+  readChoice as readControls,
   renderChoices,
+  requestedChoice,
   validateChoices,
   type Catalog,
   type ChoiceBase,
   type ChoiceControls,
+  type RequestedChoice,
 } from './providerModels';
 import { postJson } from './transport';
 
 /**
- * The reading view's choice of model and reasoning level. An empty choice keeps
+ * The reading view's choice of model, reasoning level and Daybreak. An empty choice keeps
  * what the chat's provider has stored. Until the provider's catalog and the
  * stored values are read, and when they cannot be, nothing can be chosen and a
  * reply is sent as usual.
  */
 
-type Stored = { model: string | null; effort: string | null };
+type Stored = {
+  model: string | null;
+  effort: string | null;
+  /** Absent for a chat in which no Daybreak choice is followed. */
+  daybreak?: boolean | null;
+};
 
 const state = {
   /** The chat the controls describe; empty when it cannot switch. */
@@ -54,7 +63,7 @@ async function storedSettings(chatKey: string): Promise<Stored> {
   return (await response.json()) as Stored;
 }
 
-function keepCurrent({ model, effort }: Stored): ChoiceBase {
+function keepCurrent({ model, effort, daybreak }: Stored): ChoiceBase {
   const keep = (value: string | null | undefined) =>
     value ? `Behåll nuvarande (${value})` : 'Behåll nuvarande';
   return {
@@ -62,6 +71,11 @@ function keepCurrent({ model, effort }: Stored): ChoiceBase {
     effort: effort ?? undefined,
     modelOption: (label) => keep(label ?? model),
     effortOption: keep(effort),
+    daybreak: daybreak ?? undefined,
+    daybreakOption:
+      daybreak === undefined
+        ? undefined
+        : keep(daybreak === null ? null : daybreak ? 'på' : 'av'),
     resolved: (level, label) => `${level} används med ${label}.`,
     // An app can name its models differently from the catalog, so a level is not refused for that.
     unknownModel: '',
@@ -72,6 +86,7 @@ function controls(): ChoiceControls {
   return {
     model: control('#reader-model'),
     effort: control('#reader-effort'),
+    daybreak: control('#reader-daybreak'),
     hint: control('#reader-settings-status'),
   };
 }
@@ -95,8 +110,7 @@ function startChoice(chatKey: string): void {
   const choice = controls();
   renderChoices(
     { models: [], source: '', fetchedAtMs: 0 },
-    '',
-    '',
+    NO_CHOICE,
     choice,
     keepCurrent({ model: null, effort: null }),
   );
@@ -119,18 +133,13 @@ async function readChoice(chat: Chat, changed: () => void): Promise<void> {
     if (
       shown?.catalog === catalog &&
       shown.stored.model === stored.model &&
-      shown.stored.effort === stored.effort
+      shown.stored.effort === stored.effort &&
+      shown.stored.daybreak === stored.daybreak
     )
       return;
     state.shown = { catalog, stored };
     const choice = controls();
-    renderChoices(
-      catalog,
-      choice.model.value,
-      choice.effort.value,
-      choice,
-      keepCurrent(stored),
-    );
+    renderChoices(catalog, readControls(choice), choice, keepCurrent(stored));
     choice.model.disabled = false;
     validate();
     changed();
@@ -158,11 +167,14 @@ export function renderReaderSettings(
   if (state.chatKey !== chatKey) startChoice(chatKey);
   if (!switchable || state.moment === moment) return;
   state.moment = moment;
-  const { model, effort } = controls();
-  model.onchange = effort.onchange = () => {
-    validate();
-    changed();
-  };
+  const { model, effort, daybreak } = controls();
+  model.onchange =
+    effort.onchange =
+    daybreak.onchange =
+      () => {
+        validate();
+        changed();
+      };
   void readChoice(chat, changed);
 }
 
@@ -171,21 +183,17 @@ export function readerSettingsIssue(): string {
   return state.issue;
 }
 
-export type ReaderChoice = { model?: string; effort?: string };
-
 /** The choice to send with a reply; an empty select sends nothing. */
-export function chosenSettings(): ReaderChoice {
-  const { model, effort } = controls();
-  return {
-    ...(model.value ? { model: model.value } : {}),
-    ...(effort.value ? { effort: effort.value } : {}),
-  };
+export function chosenSettings(): RequestedChoice {
+  return requestedChoice(readControls(controls()));
 }
 
 /** Empties what a sent reply carried; a choice made for the next reply stays. */
-export function clearReaderSettings(sent: ReaderChoice): void {
-  const { model, effort } = controls();
-  if (model.value === sent.model) model.value = '';
-  if (effort.value === sent.effort) effort.value = '';
+export function clearReaderSettings(sent: RequestedChoice): void {
+  const { model, effort, daybreak } = controls();
+  const next = chosenSettings();
+  if (next.model === sent.model) model.value = '';
+  if (next.effort === sent.effort) effort.value = '';
+  if (next.daybreak === sent.daybreak) daybreak.value = '';
   validate();
 }

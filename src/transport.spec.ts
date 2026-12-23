@@ -135,6 +135,56 @@ it('recognizes the idle Codex thread send acknowledgement', async () => {
   ).resolves.toEqual({ status: 'accepted', id: 'synthetic-receipt' });
 });
 
+it.each([
+  [{ status: 'sent', daybreak: 'applied' }, { status: 'accepted' }],
+  [
+    { status: 'sent', daybreak: 'not-applied' },
+    {
+      status: 'accepted',
+      note: 'Codex använde inte chattens Daybreak-val.',
+    },
+  ],
+  [
+    { status: 'sent', daybreak: 'unconfirmed' },
+    {
+      status: 'accepted',
+      note: 'Det gick inte att bekräfta att Codex använde chattens Daybreak-val.',
+    },
+  ],
+  [
+    { status: 'undeliverable', reason: 'chat-running' },
+    {
+      status: 'blocked',
+      reason: 'Chatten arbetar. Ändra Daybreak när den är klar med sin omgång.',
+    },
+  ],
+  [
+    { status: 'undeliverable', reason: 'daybreak-not-set' },
+    {
+      status: 'blocked',
+      reason: 'Codex tog inte emot Daybreak-valet för chatten.',
+    },
+  ],
+  [
+    { status: 'undeliverable', reason: 'synthetic other cause' },
+    { status: 'undeliverable' },
+  ],
+])('explains the bridge result %j to the operator', async (result, outcome) => {
+  const run = vi
+    .fn()
+    .mockResolvedValueOnce(JSON.stringify({ role: 'Maintainer' }))
+    .mockResolvedValueOnce(JSON.stringify(result));
+  expect(
+    await deliverCentralMessage(
+      config,
+      'synthetic-target',
+      'Synthetic message',
+      undefined,
+      run,
+    ),
+  ).toEqual(outcome);
+});
+
 it('advances only pending bridge receipts and preserves delivered outcomes', async () => {
   const run = vi
     .fn()

@@ -73,6 +73,8 @@ export const ReceiptSchema = z.object({
       id: z.string().optional(),
       /** Why nothing was sent, in the operator's words. */
       reason: z.string().max(300).optional(),
+      /** What did not go as chosen for a message that was sent, in the operator's words. */
+      note: z.string().max(300).optional(),
     }),
   ),
 });

@@ -8,6 +8,7 @@ import type { Chat } from '../types';
 import { ChatKey } from './config';
 import { auditCentralMessage } from './transport';
 import { writeCentralJson } from './storage';
+import { DaybreakOutcome, daybreakArguments, daybreakNote } from './daybreak';
 import { centralLabel } from './model';
 import { geminiRuntime, geminiWorkingCommand } from './geminiRuntime';
 
@@ -54,6 +55,9 @@ const LaunchRecord = z.object({
   familyId: z.string().optional(),
   model: z.string().optional(),
   effort: z.string().optional(),
+  daybreak: z.boolean().optional(),
+  /** What the chat did not get as chosen, in the operator's words. */
+  note: z.string().optional(),
   /** The mode the launcher reported for a Claude session, which a later turn of the chat also gets. */
   permissionMode: z.string().optional(),
 });
@@ -155,14 +159,13 @@ function codexCommand(
 ): string[] {
   if (!config.skillsRoot) throw new Error('Configure skillsRoot');
   const caller = config.codexCallerThreadId ?? process.env.CODEX_THREAD_ID;
-  if (!caller) throw new Error('Configure Codex caller context');
   const args = [
     path.join(
       config.skillsRoot,
       'codex-desktop-session-launcher/scripts/launch-session.mjs',
     ),
-    '--caller-thread-id',
-    caller,
+    // Without one, the launcher borrows the context of the most recent Desktop chat.
+    ...(caller ? ['--caller-thread-id', caller] : []),
     '--folder',
     request.folder,
     '--from',
@@ -175,6 +178,7 @@ function codexCommand(
   if (request.title) args.push('--title', request.title);
   if (request.model) args.push('--model', request.model);
   if (request.effort) args.push('--thinking', request.effort);
+  args.push(...daybreakArguments(request.daybreak));
   return [process.execPath, ...args];
 }
 
@@ -220,7 +224,10 @@ function launcherReceipt(error: unknown): string {
   throw error;
 }
 
-const CodexReceipt = z.object({ threadId: z.uuid() });
+const CodexReceipt = z.object({
+  threadId: z.uuid(),
+  daybreak: DaybreakOutcome.optional(),
+});
 const ClaudeReceipt = z
   .object({
     working: z.boolean(),
@@ -241,7 +248,7 @@ async function launchDesktop(
   request: CreateRequest,
   promptFile: string,
   run: Run,
-): Promise<Pick<CreatedChat, 'chat' | 'state' | 'permissionMode'>> {
+): Promise<Pick<CreatedChat, 'chat' | 'state' | 'permissionMode' | 'note'>> {
   const [executable, ...args] =
     request.provider === 'codex'
       ? codexCommand(config, request, promptFile)
@@ -252,7 +259,11 @@ async function launchDesktop(
     await (codex ? started : started.catch(launcherReceipt)),
   );
   const claude = codex ? null : ClaudeReceipt.parse(raw);
-  const nativeId = claude?.sessionId ?? CodexReceipt.parse(raw).threadId;
+  const launched: z.infer<typeof CodexReceipt> = claude
+    ? { threadId: claude.sessionId }
+    : CodexReceipt.parse(raw);
+  const nativeId = launched.threadId;
+  const note = daybreakNote(launched.daybreak);
   const source = codex ? 'codex' : 'claude-cli';
   // Without an answer there is only the requested mode, which the launcher checked before the assignment.
   const permissionMode =
@@ -260,6 +271,7 @@ async function launchDesktop(
   return {
     state: !claude || claude.working ? 'created' : 'indeterminate',
     ...(permissionMode ? { permissionMode } : {}),
+    ...(note ? { note } : {}),
     chat: {
       key: ChatKey.parse(`${source}:${nativeId}`),
       source,
@@ -333,6 +345,7 @@ export async function createProviderChat(
     familyId: request.familyId,
     model: request.model,
     effort: request.effort,
+    daybreak: request.daybreak,
   };
   await writeCentralJson(config, file, record);
   const privateDir = path.join(config.dataDir, 'launch-input');

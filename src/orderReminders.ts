@@ -11,6 +11,7 @@ import {
   type OrderOwner,
   type OrderReminder,
 } from '../shared/orders';
+import { daybreakFor, findModel } from '../shared/modelCatalog';
 import type { CentralConfig } from './config';
 import { orderRows, putReminder, reminderRow, withOrders } from './orderStore';
 import { orderInventory } from './orderOwners';
@@ -28,6 +29,7 @@ type ReminderInput = {
   orderIds?: string[];
   model?: string;
   effort?: string;
+  daybreak?: boolean;
   /** A coordinator is asked to follow up the orders with their owners. */
   purpose?: 'owner' | 'coordinator';
   link?: string;
@@ -183,7 +185,7 @@ async function validateReminderChoice(
   owner: OrderOwner,
   input: ReminderInput,
 ) {
-  if (!input.model && !input.effort) return;
+  if (!input.model && !input.effort && input.daybreak === undefined) return;
   if (!owner.canOverride) throw new Error(owner.overrideReason);
   const catalog = await readProviderCatalog(config, chatProvider(owner.source));
   const model = catalog.models.find(
@@ -194,6 +196,22 @@ async function validateReminderChoice(
     throw new Error(
       'Vald modell eller thinking effort stöds inte av aktuell katalog.',
     );
+  if (
+    input.daybreak !== undefined &&
+    (owner.daybreak === undefined || (input.daybreak && !model.daybreak))
+  )
+    throw new Error('Daybreak kan inte väljas för chatten och modellen.');
+}
+
+/** The Daybreak choice for the reminder's turn; a chat that keeps its model keeps what fits it. */
+async function reminderDaybreak(
+  config: CentralConfig,
+  owner: OrderOwner,
+  { model, daybreak }: OrderReminder,
+): Promise<boolean | undefined> {
+  if (!model) return daybreak;
+  const { models } = await readProviderCatalog(config, 'codex');
+  return daybreakFor(findModel(models, model), owner.daybreak, daybreak);
 }
 
 /** Synthetic transports can prove parameters without messaging a real working owner. Success means queued, never delivered work. */
@@ -220,6 +238,7 @@ export async function sendOrderReminder(
           prompt: receipt.prompt,
           model: receipt.model,
           effort: receipt.effort,
+          daybreak: await reminderDaybreak(config, owner, receipt),
         }),
         (value) => value,
         true,
@@ -324,6 +343,7 @@ function reserveReminder(
         orderIds: scope.map((order) => order.id),
         model: input.model,
         effort: input.effort,
+        daybreak: input.daybreak,
         purpose: input.purpose ?? 'owner',
         link:
           input.purpose === 'coordinator' ? reportLink(input.link) : undefined,
@@ -359,6 +379,7 @@ export function queueOrderReminder(
       previous.purpose !== (input.purpose ?? 'owner') ||
       previous.model !== input.model ||
       previous.effort !== input.effort ||
+      previous.daybreak !== input.daybreak ||
       (input.orderIds &&
         JSON.stringify([...input.orderIds].sort()) !==
           JSON.stringify([...previous.orderIds].sort()))

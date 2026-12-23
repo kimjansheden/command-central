@@ -471,10 +471,7 @@ function renderReceipts(view: BrowserView): void {
         view.snapshot?.chats.find((chat) => chat.key === result.key)?.title ??
         result.key;
       const row = text('p', name);
-      row.append(
-        text('br', ''),
-        text('small', deliveryLabel(result.status, result.reason)),
-      );
+      row.append(text('br', ''), text('small', deliveryLabel(result)));
       details.append(row);
     }
     root.append(details);

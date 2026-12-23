@@ -79,7 +79,11 @@ async function sendCentralRequest(
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
   }
-  let settings: ChatSettings = { model: request.model, effort: request.effort };
+  let settings: ChatSettings = {
+    model: request.model,
+    effort: request.effort,
+    daybreak: request.daybreak,
+  };
   // The request schema allows a choice for one recipient only.
   if (hasChatSettings(settings))
     settings = await validateChatSettings(

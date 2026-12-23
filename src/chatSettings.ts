@@ -4,24 +4,39 @@ import { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 import { findSessionFile } from '../chat-core/main/sources/claude/transcriptPage';
 import { createNodeReadOnlyFs } from '../chat-core/main/sources/fs';
-import { findModel } from '../shared/modelCatalog';
+import { daybreakFor, findModel } from '../shared/modelCatalog';
 import type { CentralConfig } from './config';
+import { daybreakArguments } from './daybreak';
 import { readProviderCatalog, resolveProviderChoice } from './providerCatalog';
 
-/** A reply's requested model and reasoning level; an omitted value keeps the chat's own. */
+/** A reply's requested model, reasoning level and Daybreak choice; an omitted value keeps the chat's own. */
 export type ChatSettings = {
   model?: string | undefined;
   effort?: string | undefined;
+  daybreak?: boolean | undefined;
 };
 
 /** What the provider has stored for the chat's next turn; null when it records none. */
 export type StoredChatSettings = {
   model: string | null;
   effort: string | null;
+  /** Absent for a chat in which the provider follows no Daybreak choice. */
+  daybreak?: boolean | null;
 };
 
 export function hasChatSettings(settings: ChatSettings): boolean {
-  return Boolean(settings.model || settings.effort);
+  return Boolean(
+    settings.model || settings.effort || settings.daybreak !== undefined,
+  );
+}
+
+/** Codex follows a Daybreak choice only in a chat that its user started. */
+function codexDaybreak(
+  row: Record<string, unknown>,
+): Pick<StoredChatSettings, 'daybreak'> {
+  const { daybreak_enabled: saved, thread_source: source } = row;
+  if (saved === undefined || (source !== null && source !== 'user')) return {};
+  return { daybreak: saved === null ? null : Boolean(saved) };
 }
 
 /** Every Codex thread's stored settings by native id; throws when the state database cannot be read. */
@@ -33,13 +48,24 @@ export function readCodexSettings(
   });
   const text = (value: unknown) => (typeof value === 'string' ? value : null);
   try {
+    // A Codex version without the choice has no such column.
+    const daybreak = db
+      .prepare('PRAGMA table_info(threads)')
+      .all()
+      .some((column) => column['name'] === 'daybreak_enabled');
     return new Map(
       db
-        .prepare('SELECT id, model, reasoning_effort FROM threads')
+        .prepare(
+          `SELECT id, model, reasoning_effort${daybreak ? ', thread_source, daybreak_enabled' : ''} FROM threads`,
+        )
         .all()
         .map((row) => [
           String(row['id']),
-          { model: text(row['model']), effort: text(row['reasoning_effort']) },
+          {
+            model: text(row['model']),
+            effort: text(row['reasoning_effort']),
+            ...codexDaybreak(row),
+          },
         ]),
     );
   } finally {
@@ -95,8 +121,10 @@ export async function readChatSettings(
  * would run with, counting a stored value where none is chosen. A stored level
  * is not held against a model that declares no levels. A stored model the
  * catalog does not list has unknown levels; a level chosen alone then only has
- * to exist in the catalog. Returns the choice with a model alias replaced by
- * the full id, which is what the provider stores.
+ * to exist in the catalog. Daybreak can only be turned on with a listed model
+ * that offers it. Returns the choice with a model alias replaced by the full
+ * id, which is what the provider stores, and with Daybreak off when the chat
+ * has it on and gets a model without it.
  */
 export async function validateChatSettings(
   config: CentralConfig,
@@ -108,8 +136,14 @@ export async function validateChatSettings(
   const catalog = await readProviderCatalog(config, source);
   const model = settings.model || stored.model;
   const listed = findModel(catalog.models, model);
+  if (
+    settings.daybreak !== undefined &&
+    (stored.daybreak === undefined || (settings.daybreak && !listed?.daybreak))
+  )
+    throw new Error('Daybreak unavailable');
   if (!settings.model && !listed) {
     if (
+      settings.effort &&
       !catalog.models.some((entry) =>
         entry.efforts.includes(settings.effort ?? ''),
       )
@@ -117,20 +151,31 @@ export async function validateChatSettings(
       throw new Error('Model or effort unavailable');
     return settings;
   }
-  const kept = listed?.efforts.length ? stored.effort : null;
-  resolveProviderChoice(catalog, {
-    model: listed?.id ?? model ?? undefined,
-    effort: settings.effort || kept || undefined,
-  });
-  return settings.model && listed?.resolvesTo
-    ? { ...settings, model: listed.resolvesTo }
-    : settings;
+  if (settings.model || settings.effort) {
+    const kept = listed?.efforts.length ? stored.effort : null;
+    resolveProviderChoice(catalog, {
+      model: listed?.id ?? model ?? undefined,
+      effort: settings.effort || kept || undefined,
+    });
+  }
+  return {
+    ...settings,
+    ...(settings.model && listed?.resolvesTo
+      ? { model: listed.resolvesTo }
+      : {}),
+    daybreak: daybreakFor(listed, stored.daybreak, settings.daybreak),
+  };
 }
 
 /** Bridge arguments that switch a Codex thread with the message's own turn. */
-export function codexTurnArguments({ model, effort }: ChatSettings): string[] {
+export function codexTurnArguments({
+  model,
+  effort,
+  daybreak,
+}: ChatSettings): string[] {
   return [
     ...(model ? ['--model', model] : []),
     ...(effort ? ['--thinking', effort] : []),
+    ...daybreakArguments(daybreak),
   ];
 }

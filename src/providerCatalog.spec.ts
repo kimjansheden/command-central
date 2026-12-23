@@ -9,7 +9,7 @@ import {
   readProviderCatalog,
   resolveProviderChoice,
 } from './providerCatalog';
-import { findModel } from '../shared/modelCatalog';
+import { daybreakFor, findModel } from '../shared/modelCatalog';
 
 const cache = {
   fetched_at: '2035-01-01T00:00:00Z',
@@ -60,6 +60,57 @@ it('uses provider-declared effort lists and excludes hidden Codex entries', () =
     },
     { id: 'synthetic-b', label: 'Synthetic B', efforts: [] },
   ]);
+});
+
+it('offers Daybreak only for Codex models that this account can run both with and without it', () => {
+  const [entry] = cache.models;
+  const daybreak = (programs?: { cyber: string[] } | null) =>
+    codexCatalog({
+      ...cache,
+      models: [{ ...entry, available_access_programs: programs }],
+    }).models[0]?.daybreak;
+  expect(daybreak({ cyber: ['standard', 'daybreak_blue'] })).toBe(true);
+  expect(daybreak({ cyber: ['standard', 'daybreak_red'] })).toBe(true);
+  for (const programs of [
+    { cyber: ['standard'] },
+    { cyber: ['daybreak_red'] },
+    { cyber: [] },
+    null,
+    undefined,
+  ])
+    expect(daybreak(programs)).toBeUndefined();
+});
+
+it('turns Daybreak on only with a model that offers it, and off with any', () => {
+  const catalog = {
+    source: 'Synthetic catalog',
+    fetchedAtMs: 1000,
+    models: [
+      { id: 'synthetic-a', label: 'A', efforts: [], daybreak: true },
+      { id: 'synthetic-b', label: 'B', efforts: [] },
+    ],
+  };
+  const choose = (model: string | undefined, daybreak: boolean) =>
+    resolveProviderChoice(catalog, { model, daybreak });
+  expect(choose('synthetic-a', true)).toEqual({
+    model: 'synthetic-a',
+    daybreak: true,
+  });
+  expect(choose('synthetic-b', false).daybreak).toBe(false);
+  expect(choose(undefined, false)).toEqual({ daybreak: false });
+  expect(() => choose('synthetic-b', true)).toThrow('Daybreak unavailable');
+  expect(() => choose(undefined, true)).toThrow();
+});
+
+it('keeps, sets or ends a Daybreak choice by what the model offers', () => {
+  const [offers, lacks] = [{ daybreak: true }, {}];
+  expect(daybreakFor(offers, true)).toBeUndefined();
+  expect(daybreakFor(lacks, true)).toBe(false);
+  expect(daybreakFor(lacks, false)).toBeUndefined();
+  expect(daybreakFor(lacks, null)).toBeUndefined();
+  expect(daybreakFor(undefined, true)).toBeUndefined();
+  expect(daybreakFor(offers, false, true)).toBe(true);
+  expect(daybreakFor(lacks, undefined, false)).toBe(false);
 });
 
 it('finds a model by its catalog id or the id it stands for, before the default entry', () => {

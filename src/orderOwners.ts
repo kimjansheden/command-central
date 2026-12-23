@@ -30,6 +30,7 @@ export async function orderInventory(config: CentralConfig) {
     archived: chat.archived === true,
     model: settings.get(chat.nativeId)?.model ?? null,
     effort: settings.get(chat.nativeId)?.effort ?? null,
+    daybreak: settings.get(chat.nativeId)?.daybreak,
     settingsAtMs: Date.now(),
     canOverride:
       chat.source === 'codex' &&

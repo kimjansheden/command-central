@@ -24,6 +24,7 @@ async function openPage(fixture) {
       reader,
       model: reader.getByLabel('Modell för chatten', { exact: true }),
       effort: reader.getByLabel('Thinking effort för chatten', { exact: true }),
+      daybreak: reader.getByLabel('Daybreak för chatten', { exact: true }),
       reply: reader.getByLabel('Svar till chatten', { exact: true }),
       send: reader.getByRole('button', { name: 'Skicka svar', exact: true }),
       says: (message) => reader.getByText(message, { exact: true }).waitFor(),
@@ -96,6 +97,60 @@ test('a reply switches the chat to a compatible model and level', async () => {
     await keeps(chat.effort, 'Behåll nuvarande (medium)');
     assert.equal(await chat.model.inputValue(), '');
     assert.equal(await chat.effort.inputValue(), '');
+    assert.deepEqual(errors, []);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('a reply turns Daybreak on or off, and a model without it says that it ends', async () => {
+  const fixture = await openFixture();
+  const stored = { model: 'synthetic-codex', effort: null };
+  fixture.data.chatSettings[CODEX] = { ...stored, daybreak: true };
+  try {
+    const { errors, open } = await openPage(fixture);
+    const chat = await open('Synthetic first task');
+    await keeps(chat.daybreak, 'Behåll nuvarande (på)');
+    assert.equal(
+      await chat.reader.getByText('Daybreak', { exact: true }).isVisible(),
+      true,
+    );
+    await chat.reply.fill('Synthetic reply');
+    const ends =
+      'Daybreak stängs av, eftersom Synthetic alternate model inte har det.';
+    await chat.model.selectOption('synthetic-codex-alternate');
+    await chat.says(ends);
+    assert.equal(await chat.send.isEnabled(), true);
+    await chat.daybreak.selectOption('På');
+    await chat.says(
+      'Synthetic alternate model har inte Daybreak. Välj en annan modell eller stäng av Daybreak.',
+    );
+    assert.equal(await chat.send.isDisabled(), true);
+
+    await chat.model.selectOption('');
+    await chat.daybreak.selectOption('Av');
+    assert.equal(await chat.send.isEnabled(), true);
+    fixture.data.chatSettings[CODEX] = { ...stored, daybreak: false };
+    fixture.data.sendOutcome = {
+      status: 'accepted',
+      note: 'Synthetic note about Daybreak.',
+    };
+    await chat.send.click();
+    await chat.says(
+      'Leveranskvitto: Inväntar kvitto. Synthetic note about Daybreak.',
+    );
+    const [sent] = sends(fixture);
+    assert.equal(sent.daybreak, false);
+    assert.equal('model' in sent, false);
+    await keeps(chat.daybreak, 'Behåll nuvarande (av)');
+    assert.equal(await chat.daybreak.inputValue(), '');
+    await chat.close();
+
+    // A chat in which no choice is followed shows none.
+    fixture.data.chatSettings[CODEX] = stored;
+    const again = await open('Synthetic first task');
+    await keeps(again.model, 'Behåll nuvarande (Synthetic model)');
+    await again.daybreak.waitFor({ state: 'hidden' });
     assert.deepEqual(errors, []);
   } finally {
     await fixture.close();

@@ -182,6 +182,86 @@ test('an unresolved default blocks effort-only creation and project changes refr
   }
 });
 
+test('Daybreak is offered for Codex, needs a model that has it, and is sent with the new chat', async () => {
+  const fixture = await openFixture();
+  try {
+    const page = await fixture.browser.newPage();
+    await page.goto(fixture.url);
+    await page.getByRole('button', { name: 'Ny chatt', exact: true }).click();
+    const provider = page.getByLabel('Provider', { exact: true });
+    const model = page.getByLabel('Modell', { exact: true });
+    const daybreak = page.getByLabel('Daybreak', { exact: true });
+    const submit = page.getByRole('button', {
+      name: 'Skapa chatt',
+      exact: true,
+    });
+    const listed = (id) =>
+      model.locator(`option[value="${id}"]`).waitFor({ state: 'attached' });
+    await listed('synthetic-claude');
+    assert.equal(await daybreak.isVisible(), false);
+    await provider.selectOption('codex');
+    await listed('synthetic-codex');
+    assert.deepEqual(await daybreak.locator('option').allTextContents(), [
+      'Providerns standard',
+      'På',
+      'Av',
+    ]);
+
+    // Either list can be used first; what does not fit is explained and not cleared.
+    await daybreak.selectOption('På');
+    await page
+      .getByText('Välj en modell som har Daybreak.', { exact: true })
+      .waitFor();
+    assert.equal(await submit.isDisabled(), true);
+    assert.deepEqual(
+      await model
+        .locator('option:disabled')
+        .evaluateAll((options) => options.map((option) => option.value)),
+      ['synthetic-codex-automatic', 'synthetic-codex-alternate'],
+    );
+    await daybreak.selectOption('');
+    await model.selectOption('synthetic-codex-alternate');
+    await daybreak.selectOption('På');
+    await page
+      .getByText(
+        'Synthetic alternate model har inte Daybreak. Välj en annan modell eller stäng av Daybreak.',
+        { exact: true },
+      )
+      .waitFor();
+    assert.equal(await submit.isDisabled(), true);
+    await model.selectOption('synthetic-codex');
+    assert.equal(await daybreak.inputValue(), 'on');
+    assert.equal(await submit.isEnabled(), true);
+
+    // Another provider has no such choice, so none is kept or sent.
+    await provider.selectOption('claude');
+    await listed('synthetic-claude');
+    assert.equal(await daybreak.isVisible(), false);
+    assert.equal(await daybreak.inputValue(), '');
+    await provider.selectOption('codex');
+    await listed('synthetic-codex');
+    await model.selectOption('synthetic-codex');
+    await daybreak.selectOption('På');
+    await page
+      .getByLabel('Projektmapp', { exact: true })
+      .fill('C:/Synthetic/project');
+    await page
+      .getByLabel('Första meddelandet', { exact: true })
+      .fill('Synthetic assignment');
+    await submit.click();
+    await page
+      .getByText('Chatten har skapats hos vald provider.', { exact: true })
+      .waitFor();
+    const [created] = fixture.commands.filter(
+      (request) => request.action === 'create-chat',
+    );
+    assert.equal(created.model, 'synthetic-codex');
+    assert.equal(created.daybreak, true);
+  } finally {
+    await fixture.close();
+  }
+});
+
 test('provider catalogs control model efforts, a native picker fills the folder, and an unnamed chat can be submitted', async () => {
   const fixture = await openFixture();
   try {

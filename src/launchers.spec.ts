@@ -65,6 +65,49 @@ it('uses the native Codex launcher once and retains only metadata', async () => 
   expect(await readdir(path.join(config.dataDir, 'launch-input'))).toEqual([]);
 });
 
+it.each([
+  [true, 'on', 'applied', undefined],
+  [false, 'off', 'not-applied', 'Codex använde inte chattens Daybreak-val.'],
+  [undefined, undefined, undefined, undefined],
+])(
+  'starts a Codex chat with the Daybreak choice %s and says when it was not used',
+  async (daybreak, argument, outcome, note) => {
+    run.mockResolvedValue(
+      JSON.stringify({
+        threadId: '10000000-0000-4000-8000-000000000001',
+        daybreak: outcome,
+      }),
+    );
+    const result = await createProviderChat(
+      config,
+      { ...request, daybreak },
+      run,
+    );
+    const args = run.mock.calls[0]?.[1] as string[];
+    expect(args[args.indexOf('--daybreak') + 1]).toBe(argument ?? args[0]);
+    expect(result).toMatchObject({ state: 'created' });
+    expect(result.daybreak).toBe(daybreak);
+    expect(result.note).toBe(note);
+  },
+);
+
+it('starts a Codex chat without a configured context chat', async () => {
+  const saved = process.env.CODEX_THREAD_ID;
+  delete process.env.CODEX_THREAD_ID;
+  delete config.codexCallerThreadId;
+  run.mockResolvedValue(
+    JSON.stringify({ threadId: '10000000-0000-4000-8000-000000000001' }),
+  );
+  try {
+    expect((await createProviderChat(config, request, run)).state).toBe(
+      'created',
+    );
+    expect(run.mock.calls[0]?.[1]).not.toContain('--caller-thread-id');
+  } finally {
+    if (saved !== undefined) process.env.CODEX_THREAD_ID = saved;
+  }
+});
+
 it('registers a live Claude chat from the session launcher and resumes Gemini through its CLI', async () => {
   run.mockResolvedValue(
     JSON.stringify({

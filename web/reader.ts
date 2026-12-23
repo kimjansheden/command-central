@@ -30,8 +30,8 @@ import {
   clearReaderSettings,
   readerSettingsIssue,
   renderReaderSettings,
-  type ReaderChoice,
 } from './readerSettings';
+import type { RequestedChoice } from './providerModels';
 
 /**
  * The reading view: one chat's recent messages and the agent's activity
@@ -57,7 +57,7 @@ type Reader = {
   error: string;
   replyId: string;
   /** What the last send carried, removed from the reply box once its receipt is read; null when none is pending. */
-  sent: { message: string; settings: ReaderChoice } | null;
+  sent: { message: string; settings: RequestedChoice } | null;
   /** Until when the view reads on for the turn a reply starts; 0 when no reply is followed. */
   followUntil: number;
   /** Upload progress while the reply's files are uploaded, or empty. */
@@ -506,7 +506,7 @@ function renderReply(view: BrowserView, chat: Chat | undefined): void {
   setText(
     control('#reader-receipt'),
     lastResult
-      ? `Leveranskvitto: ${deliveryLabel(lastResult.status, lastResult.reason)}`
+      ? `Leveranskvitto: ${deliveryLabel(lastResult)}`
       : reader.replyId
         ? 'Leveranskvitto: Inväntar svar från servern'
         : (chat?.replyUnavailableReason ?? ''),

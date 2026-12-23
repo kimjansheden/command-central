@@ -1,8 +1,16 @@
 import { api } from './transport';
 import { control } from './dom';
-import { findModel, type CatalogModel } from '../shared/modelCatalog';
+import {
+  daybreakFor,
+  findModel,
+  type CatalogModel,
+} from '../shared/modelCatalog';
 
-type Model = CatalogModel & { label: string; efforts: string[] };
+type Model = CatalogModel & {
+  label: string;
+  efforts: string[];
+  daybreak?: boolean;
+};
 export type Catalog = {
   models: Model[];
   source: string;
@@ -11,12 +19,46 @@ export type Catalog = {
   error?: string;
 };
 
-/** The two selects and the line that explains their combination. */
+/** The selects and the line that explains their combination. */
 export type ChoiceControls = {
   model: HTMLSelectElement;
   effort: HTMLSelectElement;
+  /** Shown only where a Daybreak choice can be made. */
+  daybreak: HTMLSelectElement;
   hint: HTMLElement;
 };
+
+/** What is chosen; an empty value stands for what `ChoiceBase` says. */
+export type Choice = { model: string; effort: string; daybreak: string };
+export const NO_CHOICE: Choice = { model: '', effort: '', daybreak: '' };
+
+export function readChoice({
+  model,
+  effort,
+  daybreak,
+}: ChoiceControls): Choice {
+  return {
+    model: model.value,
+    effort: effort.value,
+    daybreak: daybreak.value,
+  };
+}
+
+/** The choice as a request carries it, without what is left as it is. */
+export type RequestedChoice = {
+  model?: string;
+  effort?: string;
+  daybreak?: boolean;
+};
+export function requestedChoice(choice: Choice): RequestedChoice {
+  return {
+    ...(choice.model ? { model: choice.model } : {}),
+    ...(choice.effort ? { effort: choice.effort } : {}),
+    ...(choice.daybreak ? { daybreak: choice.daybreak === ON } : {}),
+  };
+}
+const ON = 'on';
+const OFF = 'off';
 
 /** What an empty choice stands for, and how it is worded. */
 export type ChoiceBase = {
@@ -27,6 +69,10 @@ export type ChoiceBase = {
   /** Text of the empty model option, given the base model's label when the catalog lists it. */
   modelOption: (label: string | undefined) => string;
   effortOption: string;
+  /** The chat's own Daybreak choice, when it has made one. */
+  daybreak?: boolean | undefined;
+  /** Text of the empty Daybreak option; absent where no choice is followed. */
+  daybreakOption?: string | undefined;
   /** Said when a level is chosen alone and applies to the base model. */
   resolved: (level: string, label: string) => string;
   /** Why a level cannot be chosen alone when the catalog lacks the base model; empty allows it. */
@@ -40,6 +86,7 @@ function providerDefault(catalog: Catalog): ChoiceBase {
     modelOption: (label) =>
       label ? `Providerns standard (${label})` : 'Providerns standard',
     effortOption: 'Providerns standard',
+    daybreakOption: 'Providerns standard',
     resolved: (level, label) =>
       `${level} används med standardmodellen ${label}.`,
     unknownModel:
@@ -47,14 +94,32 @@ function providerDefault(catalog: Catalog): ChoiceBase {
   };
 }
 
-/** Preserves the requested level and exposes the provider-wide union so either selector can be used first. */
+/** Offers Daybreak where the provider has it with some model, and otherwise hides it with its label. */
+function renderDaybreak(
+  catalog: Catalog,
+  chosen: string,
+  daybreak: HTMLSelectElement,
+  option: string | undefined,
+): void {
+  const offered =
+    option !== undefined && catalog.models.some((entry) => entry.daybreak);
+  daybreak.replaceChildren(
+    new Option(option ?? '', ''),
+    ...(offered ? [new Option('På', ON), new Option('Av', OFF)] : []),
+  );
+  daybreak.value = offered ? chosen : '';
+  for (const element of [daybreak, ...daybreak.labels])
+    element.hidden = !offered;
+}
+
+/** Preserves the requested choices and exposes the provider-wide union so any selector can be used first. */
 export function renderChoices(
   catalog: Catalog,
-  modelId: string,
-  level: string,
-  { model, effort }: ChoiceControls,
+  chosen: Choice,
+  { model, effort, daybreak }: ChoiceControls,
   base: ChoiceBase,
 ): void {
+  const { model: modelId, effort: level } = chosen;
   const baseModel = findModel(catalog.models, base.model);
   model.replaceChildren(
     new Option(base.modelOption(baseModel?.label), ''),
@@ -72,18 +137,22 @@ export function renderChoices(
     effort.append(new Option(`${level} (saknar stöd)`, level));
   effort.value = level;
   effort.disabled = !levels.length && !level;
+  renderDaybreak(catalog, chosen.daybreak, daybreak, base.daybreakOption);
 }
 
 /** Computes the correction needed for explicit choices or what an empty choice stands for. */
 function choiceIssue(
   catalog: Catalog,
-  model: string,
-  level: string,
+  { model, effort: level, daybreak }: Choice,
   base: ChoiceBase,
 ): string {
   const selected = findModel(catalog.models, model || base.model);
   if (model && !selected)
     return 'Den valda modellen finns inte i katalogen. Välj en tillgänglig modell.';
+  if (daybreak === ON && !selected?.daybreak)
+    return selected
+      ? `${selected.label} har inte Daybreak. Välj en annan modell eller stäng av Daybreak.`
+      : 'Välj en modell som har Daybreak.';
   // A model without declared levels has none that a kept level could conflict with.
   const wanted =
     level || (model && selected?.efforts.length ? base.effort : '');
@@ -96,30 +165,47 @@ function choiceIssue(
   return '';
 }
 
+/** Says what follows from a possible choice without having been chosen; empty when nothing does. */
+function choiceEffect(
+  catalog: Catalog,
+  choice: Choice,
+  base: ChoiceBase,
+): string {
+  const selected = findModel(catalog.models, choice.model || base.model);
+  if (!selected) return '';
+  return [
+    !choice.model && choice.effort
+      ? base.resolved(choice.effort, selected.label)
+      : '',
+    !choice.daybreak && daybreakFor(selected, base.daybreak) === false
+      ? `Daybreak stängs av, eftersom ${selected.label} inte har det.`
+      : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
 /**
- * Explains incompatible combinations without discarding either choice; the model an empty choice
+ * Explains incompatible combinations without discarding any choice; the model an empty choice
  * stands for is shown explicitly. Returns the needed correction, empty when there is none.
  */
 export function validateChoices(
   catalog: Catalog,
-  { model, effort, hint }: ChoiceControls,
+  controls: ChoiceControls,
   base: ChoiceBase,
 ): string {
-  const selected = findModel(catalog.models, model.value || base.model);
-  const issue = choiceIssue(catalog, model.value, effort.value, base);
+  const { model, hint } = controls;
+  const choice = readChoice(controls);
+  const issue = choiceIssue(catalog, choice, base);
   for (const option of model.options) {
     const entry = catalog.models.find((item) => item.id === option.value);
     option.disabled =
       !!option.value &&
-      !!effort.value &&
-      !entry?.efforts.includes(effort.value);
+      ((!!choice.effort && !entry?.efforts.includes(choice.effort)) ||
+        (choice.daybreak === ON && !entry?.daybreak));
   }
   model.setCustomValidity(issue);
-  hint.textContent =
-    issue ||
-    (!model.value && effort.value && selected
-      ? base.resolved(effort.value, selected.label)
-      : '');
+  hint.textContent = issue || choiceEffect(catalog, choice, base);
   hint.hidden = !hint.textContent;
   return issue;
 }
@@ -156,9 +242,10 @@ export function wireProviderModels(): () => Promise<void> {
   const controls: ChoiceControls = {
     model: control('#new-model'),
     effort: control('#new-effort'),
+    daybreak: control('#new-daybreak'),
     hint: control('#model-choice-status'),
   };
-  const { model, effort } = controls;
+  const { model, effort, daybreak } = controls;
   const submit = control<HTMLButtonElement>('#submit-create');
   const status = control('#model-status');
   const validate = () => {
@@ -168,13 +255,12 @@ export function wireProviderModels(): () => Promise<void> {
       providerDefault(catalog),
     );
   };
-  model.onchange = effort.onchange = validate;
+  model.onchange = effort.onchange = daybreak.onchange = validate;
   const load = async () => {
     const current = ++generation;
     const requestedProvider = provider.value;
-    const selectedModel =
-      loadedProvider === requestedProvider ? model.value : '';
-    const selectedEffort = effort.value;
+    const chosen = readChoice(controls);
+    if (loadedProvider !== requestedProvider) chosen.model = '';
     model.disabled = effort.disabled = submit.disabled = true;
     status.textContent = 'Hämtar modeller…';
     try {
@@ -195,13 +281,7 @@ export function wireProviderModels(): () => Promise<void> {
     } finally {
       if (current === generation) {
         loadedProvider = requestedProvider;
-        renderChoices(
-          catalog,
-          selectedModel,
-          selectedEffort,
-          controls,
-          providerDefault(catalog),
-        );
+        renderChoices(catalog, chosen, controls, providerDefault(catalog));
         model.disabled = false;
         validate();
       }

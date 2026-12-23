@@ -2,7 +2,7 @@ import './desktopBridge';
 import type { Request } from '../types';
 import type { BrowserView } from './render';
 import { control } from './dom';
-import { wireProviderModels } from './providerModels';
+import { requestedChoice, wireProviderModels } from './providerModels';
 
 /** Opens Electron's native Explorer directory dialog only after a user gesture; cancellation keeps the path. */
 function wireFolderPicker(): void {
@@ -85,8 +85,11 @@ export function wireChatCreation(
       title: read('#new-title') || undefined,
       prompt: read('#new-prompt'),
       familyId: familyId || undefined,
-      model: read('#new-model') || undefined,
-      effort: read('#new-effort') || undefined,
+      ...requestedChoice({
+        model: read('#new-model'),
+        effort: read('#new-effort'),
+        daybreak: read('#new-daybreak'),
+      }),
     };
     dialog.close();
     void act(request);

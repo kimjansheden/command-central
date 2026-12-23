@@ -21,3 +21,15 @@ export function findModel<T extends CatalogModel>(
     same[0]
   );
 }
+
+/**
+ * The Daybreak choice that goes with a message: the one made, or off when the chat has it on and
+ * runs on a model without it, which Codex would refuse. Undefined leaves the chat's choice alone.
+ */
+export function daybreakFor(
+  model: { daybreak?: boolean | undefined } | undefined,
+  stored: boolean | null | undefined,
+  chosen?: boolean,
+): boolean | undefined {
+  return chosen ?? (stored && model && !model.daybreak ? false : undefined);
+}

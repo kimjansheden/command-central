@@ -92,6 +92,7 @@ function register() {
         archived: false,
         model: 'synthetic-codex',
         effort: 'high',
+        daybreak: true,
         settingsAtMs: 1000,
         canOverride: true,
         overrideReason: 'Next applicable turn',
@@ -336,6 +337,27 @@ test('reminder click sends exact assignment scope and native model choices once'
         exact: true,
       })
       .selectOption('high');
+    // A model without Daybreak says that it ends; one that has it offers the choice.
+    const daybreak = card.getByRole('combobox', {
+      name: 'Daybreak för Example owner',
+      exact: true,
+    });
+    await model.selectOption('synthetic-codex-alternate');
+    await card
+      .getByText(
+        'Daybreak stängs av, eftersom Synthetic alternate model inte har det.',
+        { exact: true },
+      )
+      .waitFor();
+    assert.equal(await daybreak.isVisible(), false);
+    await model.selectOption('synthetic-codex');
+    await daybreak.selectOption('Daybreak av');
+    await card
+      .getByRole('combobox', {
+        name: 'Thinking effort för Example owner',
+        exact: true,
+      })
+      .selectOption('high');
     await card
       .getByRole('button', {
         name: 'Skicka påminnelse om uppdraget',
@@ -352,6 +374,7 @@ test('reminder click sends exact assignment scope and native model choices once'
     assert.deepEqual(reminders[0].orderIds, [state.orders[0].id]);
     assert.equal(reminders[0].model, 'synthetic-codex');
     assert.equal(reminders[0].effort, 'high');
+    assert.equal(reminders[0].daybreak, false);
     assert.equal(state.orders[0].status, 'working');
   } finally {
     await fixture.close();

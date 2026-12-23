@@ -152,7 +152,10 @@ async function act(
       body: JSON.stringify(request),
     });
     if (!response.ok) throw new Error('Action failed');
-    const outcome = (await response.json()) as { state?: string };
+    const outcome = (await response.json()) as {
+      state?: string;
+      note?: string;
+    };
     await loadSnapshot();
     completeTagEdit(view, request);
     if (request.action === 'save-group') {
@@ -181,7 +184,7 @@ async function act(
         ? 'Resultatet per mottagare finns i leveranskvittona.'
         : request.action === 'create-chat'
           ? outcome.state === 'created'
-            ? 'Chatten har skapats hos vald provider.'
+            ? `Chatten har skapats hos vald provider.${outcome.note ? ` ${outcome.note}` : ''}`
             : 'Skapandet kunde inte bekräftas. Kontrollera providerappen innan du försöker igen.'
           : '';
   } catch {

@@ -1,11 +1,17 @@
 import type { Order, OrderOwner, OrderReminder } from '../shared/orders';
+import { daybreakFor } from '../shared/modelCatalog';
 import { chatProvider } from '../shared/provider';
 import { api } from './transport';
 import { text } from './dom';
 import { orderDate, orderRequest } from './orderApi';
 
 type Catalog = {
-  models: { id: string; label: string; efforts: string[] }[];
+  models: {
+    id: string;
+    label: string;
+    efforts: string[];
+    daybreak?: boolean;
+  }[];
   error?: string;
 };
 const STATUS: Record<OrderReminder['status'], string> = {
@@ -19,7 +25,11 @@ const STATUS: Record<OrderReminder['status'], string> = {
 };
 
 export function receiptText(receipt: OrderReminder): string {
-  return `${receipt.purpose === 'coordinator' ? 'Samordning · ' : ''}${orderDate(receipt.updatedAtMs)} · ${STATUS[receipt.status]} · Begärt: ${receipt.model ?? 'behåll modell'} / ${receipt.effort ?? 'behåll effort'} · Observerat: ${receipt.observedModel ?? 'ej verifierat'} / ${receipt.observedEffort ?? 'ej verifierat'} · Underlag v1 · ${receipt.id}${receipt.error ? ` · ${receipt.error}` : ''}`;
+  const daybreak =
+    receipt.daybreak === undefined
+      ? ''
+      : ` / Daybreak ${receipt.daybreak ? 'på' : 'av'}`;
+  return `${receipt.purpose === 'coordinator' ? 'Samordning · ' : ''}${orderDate(receipt.updatedAtMs)} · ${STATUS[receipt.status]} · Begärt: ${receipt.model ?? 'behåll modell'} / ${receipt.effort ?? 'behåll effort'}${daybreak} · Observerat: ${receipt.observedModel ?? 'ej verifierat'} / ${receipt.observedEffort ?? 'ej verifierat'} · Underlag v1 · ${receipt.id}${receipt.error ? ` · ${receipt.error}` : ''}`;
 }
 
 /** Marks a line as showing one receipt; later reads keep its text current. */
@@ -63,6 +73,14 @@ function modelChoices(owner: OrderOwner, status: HTMLElement) {
   effort.append(keepEffort);
   model.disabled = !owner.canOverride;
   effort.disabled = true;
+  const daybreak = document.createElement('select');
+  daybreak.setAttribute('aria-label', `Daybreak för ${owner.title}`);
+  daybreak.append(
+    new Option('Behåll aktuellt Daybreak-val', ''),
+    new Option('Daybreak på', 'on'),
+    new Option('Daybreak av', 'off'),
+  );
+  daybreak.hidden = true;
   let catalog: Catalog | undefined;
   const load = async () => {
     if (catalog || !owner.canOverride) return;
@@ -82,13 +100,17 @@ function modelChoices(owner: OrderOwner, status: HTMLElement) {
       model.append(option);
     }
     if (catalog.error) status.textContent = catalog.error;
-    updateEffort();
+    updateChoices();
   };
-  const updateEffort = () => {
+  const resultingModel = () =>
+    catalog?.models.find((entry) => entry.id === (model.value || owner.model));
+  /** Offers what the resulting model has; a choice it lacks is not kept. */
+  const updateChoices = () => {
+    const selected = resultingModel();
+    daybreak.hidden = owner.daybreak === undefined || !selected?.daybreak;
+    if (daybreak.hidden) daybreak.value = '';
     effort.replaceChildren(keepEffort);
-    for (const value of catalog?.models.find(
-      (entry) => entry.id === (model.value || owner.model),
-    )?.efforts ?? []) {
+    for (const value of selected?.efforts ?? []) {
       const option = text('option', value);
       option.value = value;
       effort.append(option);
@@ -99,9 +121,16 @@ function modelChoices(owner: OrderOwner, status: HTMLElement) {
     void load().catch((error: unknown) => {
       status.textContent = String(error);
     });
-  model.onchange = updateEffort;
+  model.onchange = () => {
+    updateChoices();
+    const selected = resultingModel();
+    status.textContent =
+      selected && daybreakFor(selected, owner.daybreak) === false
+        ? `Daybreak stängs av, eftersom ${selected.label} inte har det.`
+        : owner.overrideReason;
+  };
   // Loading on pointer entry also makes the native menu complete before the first selection.
-  return { model, effort };
+  return { model, effort, daybreak };
 }
 
 /** Each explicit button click reserves one id. A failed HTTP exchange keeps that id for safe receipt lookup. */
@@ -130,7 +159,7 @@ export function ownerReminder(
   );
   const status = text('p', owner.overrideReason);
   status.setAttribute('role', 'status');
-  const { model, effort } = modelChoices(owner, status);
+  const { model, effort, daybreak } = modelChoices(owner, status);
   panel.onpointerenter = model.onfocus;
   const button = text(
     'button',
@@ -151,6 +180,7 @@ export function ownerReminder(
     button.disabled = true;
     model.disabled = true;
     effort.disabled = true;
+    daybreak.disabled = true;
     status.textContent = 'Sparar sändavsikt och fryser underlaget…';
     followReceipt(status, requestId);
     void orderRequest<OrderReminder>({
@@ -160,6 +190,7 @@ export function ownerReminder(
       orderIds: orders.map((order) => order.id),
       ...(model.value ? { model: model.value } : {}),
       ...(effort.value ? { effort: effort.value } : {}),
+      ...(daybreak.value ? { daybreak: daybreak.value === 'on' } : {}),
     })
       .then(async (receipt) => {
         status.textContent = receiptText(receipt);
@@ -169,6 +200,6 @@ export function ownerReminder(
         status.textContent = `${String(error)} Sändnings-id: ${requestId}. Läs om vyn för kvitto; inget automatiskt omförsök görs.`;
       });
   };
-  panel.append(model, effort, button, status);
+  panel.append(model, effort, daybreak, button, status);
   return panel;
 }

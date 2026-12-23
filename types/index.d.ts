@@ -118,6 +118,8 @@ export type Request =
       familyId?: string;
       model?: string;
       effort?: string;
+      /** Codex only: start the chat with Daybreak on or off. */
+      daybreak?: boolean;
     }
   | { action: 'chat-settings'; chatKey: string }
   | { action: 'open'; chatKey: string }
@@ -129,14 +131,21 @@ export type Request =
       chatKeys: string[];
       message: string;
       attachments?: string[];
-      /** Switch the one recipient's model and reasoning level from this reply on. */
+      /** Switch the one recipient's model, reasoning level and Codex Daybreak choice from this reply on. */
       model?: string;
       effort?: string;
+      daybreak?: boolean;
     };
 export type Receipt = {
   requestId: string;
-  /** `reason` says why nothing was sent, when the server knows. */
-  results: { key: string; status: string; id?: string; reason?: string }[];
+  /** `reason` says why nothing was sent, when the server knows; `note` what a sent message did not get. */
+  results: {
+    key: string;
+    status: string;
+    id?: string;
+    reason?: string;
+    note?: string;
+  }[];
 };
 /** Ordered best first; `semantic` marks a chat found only by meaning, not by the literal words. */
 export type SearchMatch = { key: string; snippet: string; semantic?: true };
