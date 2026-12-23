@@ -148,13 +148,15 @@ describe('requireCodexProject', () => {
 
 describe('startFolder', () => {
   it.runIf(process.platform === 'win32')(
-    'gives an offered folder the spelling it has on disk and leaves a written one alone',
+    'gives a folder the spelling it has on disk, however it is written, and leaves a link alone',
     async () => {
       const folder = path.join(temporary, 'Mixed Case');
       await mkdir(folder);
-      expect(await startFolder(normalizePath(folder)!)).toBe(folder);
-      const written = folder.replace('Mixed', 'mixed');
-      expect(await startFolder(written)).toBe(written);
+      for (const written of [normalizePath(folder)!, folder.toLowerCase()])
+        expect(await startFolder(written)).toBe(folder);
+      const link = path.join(temporary, 'link');
+      await symlink(folder, link, 'junction');
+      expect(await startFolder(link)).toBe(link);
     },
   );
 

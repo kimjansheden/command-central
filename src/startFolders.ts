@@ -80,14 +80,13 @@ export async function requireCodexProject(
 }
 
 /**
- * The folder as a chat is started in it. An offered folder is written in lower case, while Claude Code
- * trusts a folder only as the disk spells it, so it gets that spelling; any other is used as written.
+ * The folder as a chat is started in it. The lists write folders in lower case and a phone's user may
+ * type them so, while Claude Code trusts a folder only as the disk spells it, so it gets that spelling.
  */
 export async function startFolder(folder: string): Promise<string> {
   if (!(await isFolder(folder)))
     throw new Refused(`Projektmappen finns inte på datorn: ${folder}`);
-  if (normalizePath(folder) !== folder) return folder;
   const spelled = await realpath(folder);
   // A link leads to another folder, which is not the one that was chosen.
-  return normalizePath(spelled) === folder ? spelled : folder;
+  return normalizePath(spelled) === normalizePath(folder) ? spelled : folder;
 }
