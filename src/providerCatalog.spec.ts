@@ -98,7 +98,9 @@ it('turns Daybreak on only with a model that offers it, and off with any', () =>
   });
   expect(choose('synthetic-b', false).daybreak).toBe(false);
   expect(choose(undefined, false)).toEqual({ daybreak: false });
-  expect(() => choose('synthetic-b', true)).toThrow('Daybreak unavailable');
+  expect(() => choose('synthetic-b', true)).toThrow(
+    'Modellen har inte Daybreak',
+  );
   expect(() => choose(undefined, true)).toThrow();
 });
 

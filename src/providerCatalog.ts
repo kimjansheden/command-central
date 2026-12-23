@@ -10,6 +10,7 @@ import {
   type CentralConfig,
   type CentralRequest,
 } from './config';
+import { choiceUnavailable, daybreakUnavailable } from './refused';
 
 const Model = z.object({
   id: z.string().min(1),
@@ -242,9 +243,8 @@ export function resolveProviderChoice<
   const id = request.model || catalog.defaultModel;
   const model = catalog.models.find((entry) => entry.id === id);
   if (!model || (request.effort && !model.efforts.includes(request.effort)))
-    throw new Error('Model or effort unavailable');
-  if (request.daybreak && !model.daybreak)
-    throw new Error('Daybreak unavailable');
+    throw choiceUnavailable();
+  if (request.daybreak && !model.daybreak) throw daybreakUnavailable();
   return model.id === request.model ? request : { ...request, model: model.id };
 }
 

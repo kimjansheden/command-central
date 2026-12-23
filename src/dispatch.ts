@@ -67,6 +67,7 @@ import {
 } from './storage';
 import { attachmentFiles, withAttachments } from './attachments';
 import { readImageFile } from './imageFile';
+import { familyNotFound } from './refused';
 import {
   auditCentralMessage,
   deliverCentralMessage,
@@ -220,7 +221,7 @@ async function createChatInFamily(
     request.familyId &&
     !snapshot.groups.some((group) => group.id === request.familyId)
   )
-    throw new Error('Family not found');
+    throw familyNotFound();
   const created = await createProviderChat(config, resolved);
   if (created.chat && created.familyId && !created.reused)
     await changeFamilies(

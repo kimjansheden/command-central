@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
 import type { CentralConfig } from './config';
+import { Refused } from './refused';
 import { DELIVERY_TIMEOUT_MS, DaybreakOutcome, daybreakNote } from './daybreak';
 import type { CentralReceipt } from './storage';
 
@@ -47,6 +48,28 @@ export async function publishOperatorVerifier(
   ]);
 }
 
+/** The audit script ends with this code when it stops a text; any other failure is its own. */
+const AUDIT_STOPPED = 2;
+
+/** Why a message did not pass the audit, with the passages that the script quotes from it. */
+function auditRefusal(error: unknown): Refused {
+  const { code, stderr } = Object(error) as {
+    code?: unknown;
+    stderr?: unknown;
+  };
+  if (code !== AUDIT_STOPPED)
+    return new Refused(
+      'Granskningen av meddelandet kunde inte köras. Inget skickades.',
+      { cause: error },
+    );
+  const quoted = [...String(stderr).matchAll(/\] (".*?")/g)]
+    .map(([, passage]) => passage)
+    .slice(0, 3);
+  return new Refused(
+    `Granskningen stoppade meddelandet${quoted.length ? ` för ${quoted.join(', ')}` : ''}. Skriv om det och försök igen. Inget skickades.`,
+  );
+}
+
 /** Audits the exact outgoing body before invoking the existing bridge; failures send nothing. */
 export async function auditCentralMessage(
   config: CentralConfig,
@@ -54,7 +77,9 @@ export async function auditCentralMessage(
   run = centralProcess,
 ): Promise<void> {
   if (!config.auditScript)
-    throw new Error('Configure auditScript before sending');
+    throw new Refused(
+      'Granskningen av meddelanden är inte inställd (auditScript). Inget skickades.',
+    );
   const temporary = await mkdtemp(
     path.join(os.tmpdir(), 'command-central-audit-'),
   );
@@ -70,6 +95,8 @@ export async function auditCentralMessage(
       '--purpose',
       'Deliver the operator request to the selected chats',
     ]);
+  } catch (error) {
+    throw auditRefusal(error);
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }

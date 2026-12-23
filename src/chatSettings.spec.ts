@@ -124,13 +124,13 @@ it('turns Daybreak on only where the chat and its resulting model allow it', asy
   });
   await expect(
     validate(CODEX, { model: 'synthetic-small', daybreak: true }),
-  ).rejects.toThrow('Daybreak unavailable');
+  ).rejects.toThrow('Modellen har inte Daybreak');
   expect(
     await validate(CODEX, { model: 'synthetic-small', daybreak: false }),
   ).toEqual({ model: 'synthetic-small', daybreak: false });
   await storeClaude({ model: 'synthetic-large' });
   await expect(validate(CLAUDE, { daybreak: false })).rejects.toThrow(
-    'Daybreak unavailable',
+    'Modellen har inte Daybreak',
   );
 });
 
@@ -159,7 +159,7 @@ it('refuses a Daybreak choice in a chat where Codex follows none', async () => {
   });
   for (const daybreak of [true, false])
     await expect(validate(CODEX, { daybreak })).rejects.toThrow(
-      'Daybreak unavailable',
+      'Modellen har inte Daybreak',
     );
   expect(await validate(CODEX, { model: 'synthetic-small' })).toEqual({
     model: 'synthetic-small',
@@ -186,20 +186,20 @@ it('checks a level chosen alone against the stored model, not the provider defau
   storeCodex('synthetic-small', 'low');
   await validate(CODEX, { effort: 'high' });
   await expect(validate(CODEX, { effort: 'xhigh' })).rejects.toThrow(
-    'Model or effort unavailable',
+    'Modellen eller nivån är inte tillgänglig',
   );
 });
 
 it('checks a model chosen alone against the stored level', async () => {
   storeCodex('synthetic-large', 'xhigh');
   await expect(validate(CODEX, { model: 'synthetic-small' })).rejects.toThrow(
-    'Model or effort unavailable',
+    'Modellen eller nivån är inte tillgänglig',
   );
   await validate(CODEX, { model: 'synthetic-small', effort: 'high' });
   // A model without declared levels has nothing the stored level could conflict with.
   await validate(CODEX, { model: 'synthetic-plain' });
   await expect(validate(CODEX, { model: 'synthetic-absent' })).rejects.toThrow(
-    'Model or effort unavailable',
+    'Modellen eller nivån är inte tillgänglig',
   );
 });
 
@@ -207,7 +207,7 @@ it('accepts any level the catalog knows when it does not list the stored model',
   await storeClaude({ model: 'synthetic-app-name', effort: 'low' });
   await validate(CLAUDE, { effort: 'xhigh' });
   await expect(validate(CLAUDE, { effort: 'ultra' })).rejects.toThrow(
-    'Model or effort unavailable',
+    'Modellen eller nivån är inte tillgänglig',
   );
 });
 
@@ -237,7 +237,7 @@ it('treats an alias and the full model id a provider stores as the same model', 
   });
   expect(await validate(CLAUDE, { effort: 'low' })).toEqual({ effort: 'low' });
   await expect(validate(CLAUDE, { effort: 'xhigh' })).rejects.toThrow(
-    'Model or effort unavailable',
+    'Modellen eller nivån är inte tillgänglig',
   );
 });
 

@@ -12,7 +12,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { CentralConfig, CentralRequest } from './config';
 import { createProviderChat, readCreatedChats, runGemini } from './launchers';
 import { normalizePath } from '../chat-core/main/sources/paths.ts';
-import { StartRefused } from './startFolders';
+import { Refused } from './refused';
 import { auditCentralMessage } from './transport';
 
 vi.mock('./transport', () => ({ auditCentralMessage: vi.fn() }));
@@ -99,7 +99,7 @@ it('refuses a folder that does not exist before anything is recorded', async () 
       { ...request, folder: path.join(config.dataDir, 'missing') },
       run,
     ),
-  ).rejects.toThrow(StartRefused);
+  ).rejects.toThrow(Refused);
   expect(run).not.toHaveBeenCalled();
   expect(await readdir(config.dataDir)).toEqual([]);
 });

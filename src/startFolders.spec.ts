@@ -18,8 +18,8 @@ import {
   projectFolders,
   requireCodexProject,
   startFolder,
-  StartRefused,
 } from './startFolders';
+import { Refused } from './refused';
 
 // All names and folders are invented.
 function codexResult(projects: Record<string, string[]>): SourceReadResult {
@@ -134,7 +134,7 @@ describe('requireCodexProject', () => {
 
   it('refuses another folder for Codex only, and says what to do', async () => {
     const refused = start('codex', 'c:/work/other');
-    await expect(refused).rejects.toThrow(StartRefused);
+    await expect(refused).rejects.toThrow(Refused);
     await expect(refused).rejects.toThrow('Välj ett av projekten');
     await expect(start('claude', 'c:/work/other')).resolves.toBeUndefined();
   });
@@ -163,7 +163,7 @@ describe('startFolder', () => {
     await writeFile(file, 'Synthetic');
     for (const folder of [file, path.join(temporary, 'missing')]) {
       const start = startFolder(folder);
-      await expect(start).rejects.toThrow(StartRefused);
+      await expect(start).rejects.toThrow(Refused);
       await expect(start).rejects.toThrow(folder);
     }
   });

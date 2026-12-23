@@ -11,6 +11,7 @@ import {
   type CentralRequest,
 } from './config';
 import { reorderFamilies } from './familyOrder';
+import { familyNotFound } from './refused';
 import {
   clampFamilySelection,
   clampFamilySelections,
@@ -110,7 +111,7 @@ async function changeFamilyLayout(
   }
   if (request.action === 'pin-group') {
     if (!groups.some((group) => group.id === request.id))
-      throw new Error('Family not found');
+      throw familyNotFound();
     groups = groups.map((group) =>
       group.id === request.id ? { ...group, pinned: request.pinned } : group,
     );
@@ -178,7 +179,7 @@ function moveChats(
   chatKeys: string[],
 ): CentralGroup[] {
   if (groupId !== null && !groups.some((group) => group.id === groupId))
-    throw new Error('Family not found');
+    throw familyNotFound();
   const moved = new Set(chatKeys);
   return groups.map((group) => ({
     ...group,
@@ -262,7 +263,7 @@ export async function changeFamilies(
     }
     case 'rename-group':
       if (!groups.some((group) => group.id === request.id))
-        throw new Error('Family not found');
+        throw familyNotFound();
       changed = groups.map((group) =>
         group.id === request.id ? { ...group, name: request.name } : group,
       );

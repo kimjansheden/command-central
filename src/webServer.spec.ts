@@ -13,7 +13,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { CentralConfig, CentralRequest } from './config';
 import { startCentralWeb } from './webServer';
 import { centralWebAddress, requestCentralWeb } from './webClient';
-import { StartRefused } from './startFolders';
+import { Refused } from './refused';
 
 let temporary: string;
 let config: CentralConfig;
@@ -261,7 +261,7 @@ it('tells a client why a start was refused, and nothing about any other failure'
     folder: config.dataDir,
     prompt: 'Synthetic assignment',
   };
-  execute.mockRejectedValueOnce(new StartRefused('Synthetic reason'));
+  execute.mockRejectedValueOnce(new Refused('Synthetic reason'));
   await expect(requestCentralWeb(config, create)).rejects.toThrow(
     'Synthetic reason',
   );

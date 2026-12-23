@@ -4,11 +4,9 @@ import type { SourceReadResult } from '../chat-core/shared/contracts.ts';
 import { normalizePath } from '../chat-core/main/sources/paths.ts';
 import type { Chat, ProjectFolder } from '../types';
 import { centralLabel } from './model';
+import { Refused } from './refused';
 
 /** Where a new chat can start: what is offered, what is refused and how the folder is spelled. */
-
-/** A start refused before anything was created. The message is written for the operator. */
-export class StartRefused extends Error {}
 
 /** Codex's private copies of ChatGPT projects; it starts no local chat in them. */
 const CHATGPT_PROJECTS = '/.chatgpt-projects/';
@@ -76,7 +74,7 @@ export async function requireCodexProject(
   const asked = [request.folder, target].map((folder) => normalizePath(folder));
   // Without any project Codex's list was not read, so only its launcher can tell.
   if (saved.size && !asked.some((folder) => saved.has(folder)))
-    throw new StartRefused(
+    throw new Refused(
       'Codex startar bara chattar i projekt som är sparade i Codex. Välj ett av projekten, eller lägg först till mappen som projekt i Codex.',
     );
 }
@@ -87,7 +85,7 @@ export async function requireCodexProject(
  */
 export async function startFolder(folder: string): Promise<string> {
   if (!(await isFolder(folder)))
-    throw new StartRefused(`Projektmappen finns inte på datorn: ${folder}`);
+    throw new Refused(`Projektmappen finns inte på datorn: ${folder}`);
   if (normalizePath(folder) !== folder) return folder;
   const spelled = await realpath(folder);
   // A link leads to another folder, which is not the one that was chosen.

@@ -8,6 +8,7 @@ import { daybreakFor, findModel } from '../shared/modelCatalog';
 import type { CentralConfig } from './config';
 import { daybreakArguments } from './daybreak';
 import { readProviderCatalog, resolveProviderChoice } from './providerCatalog';
+import { choiceUnavailable, daybreakUnavailable } from './refused';
 
 /** A reply's requested model, reasoning level and Daybreak choice; an omitted value keeps the chat's own. */
 export type ChatSettings = {
@@ -140,7 +141,7 @@ export async function validateChatSettings(
     settings.daybreak !== undefined &&
     (stored.daybreak === undefined || (settings.daybreak && !listed?.daybreak))
   )
-    throw new Error('Daybreak unavailable');
+    throw daybreakUnavailable();
   if (!settings.model && !listed) {
     if (
       settings.effort &&
@@ -148,7 +149,7 @@ export async function validateChatSettings(
         entry.efforts.includes(settings.effort ?? ''),
       )
     )
-      throw new Error('Model or effort unavailable');
+      throw choiceUnavailable();
     return settings;
   }
   if (settings.model || settings.effort) {

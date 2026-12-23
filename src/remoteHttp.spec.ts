@@ -6,7 +6,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { CentralConfig } from './config';
 import { startCentralWeb } from './webServer';
-import { StartRefused } from './startFolders';
+import { Refused } from './refused';
 import { SoftPhone, SoftTitan } from './__fixtures__/softKeys';
 
 // Synthetic public address of the relay; nothing resolves it.
@@ -497,7 +497,7 @@ it('starts a chat in the folder of a project that an older app names', async () 
 
 it('tells the phone why a chat could not be started', async () => {
   const { phone } = await unlockedPhone();
-  execute.mockRejectedValue(new StartRefused('Syntetiskt skäl'));
+  execute.mockRejectedValue(new Refused('Syntetiskt skäl'));
   expect(
     await signed(phone, 'POST', 'api/action', {
       action: 'create-chat',

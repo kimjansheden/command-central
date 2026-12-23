@@ -9,6 +9,7 @@ import {
   openCentralLink,
 } from './transport';
 import { DELIVERY_TIMEOUT_MS } from './daybreak';
+import { Refused } from './refused';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -229,6 +230,27 @@ it('advances only pending bridge receipts and preserves delivered outcomes', asy
   ]);
 });
 
+it('names the passages for which the audit stopped a message', async () => {
+  const stopped = (stderr: string) =>
+    auditCentralMessage(config, 'Synthetic draft', () =>
+      Promise.reject(Object.assign(new Error('exit'), { code: 2, stderr })),
+    );
+  await expect(
+    stopped(
+      'FAIL for audience="Synthetic":\n' +
+        '  line 1 [first-rule] "first" in "the first passage"\n    Fix: advice\n' +
+        '  line 2 [second-rule] "second passage"\n    Fix: advice\n',
+    ),
+  ).rejects.toEqual(
+    new Refused(
+      'Granskningen stoppade meddelandet för "first", "second passage". Skriv om det och försök igen. Inget skickades.',
+    ),
+  );
+  await expect(stopped('')).rejects.toThrow(
+    'Granskningen stoppade meddelandet. Skriv om det och försök igen.',
+  );
+});
+
 it('audits the exact body and removes it even when the checker fails', async () => {
   const message = 'Synthetic draft';
   const run = vi.fn(async (argv: string[]) => {
@@ -236,7 +258,7 @@ it('audits the exact body and removes it even when the checker fails', async () 
     throw new Error('synthetic checker failure');
   });
   await expect(auditCentralMessage(config, message, run)).rejects.toThrow(
-    'checker failure',
+    'Granskningen av meddelandet kunde inte köras. Inget skickades.',
   );
   await expect(access(run.mock.calls[0]![0][2]!)).rejects.toMatchObject({
     code: 'ENOENT',

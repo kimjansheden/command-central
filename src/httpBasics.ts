@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import { CentralRequestSchema, type CentralRequest } from './config';
-import { StartRefused } from './startFolders';
+import { Refused } from './refused';
 
 /** Every response stays on its origin; snapshots and receipts are never cached. */
 export function securityHeaders(response: ServerResponse): void {
@@ -26,9 +26,9 @@ export function json(
   response.end(JSON.stringify(value));
 }
 
-/** Answers a failed request: a refused start says why, anything else gives no detail. */
+/** Answers a failed request: a refusal says why, anything else gives no detail. */
 export function jsonFailure(response: ServerResponse, error: unknown): void {
-  if (error instanceof StartRefused)
+  if (error instanceof Refused)
     return json(response, 422, { error: error.message });
   json(response, 503, {
     error: 'Begäran misslyckades. Tidigare data och kvitton har bevarats.',
