@@ -55,12 +55,15 @@ export function wireAppUpdate(): { check(): void } {
   return {
     check() {
       const bridge = nativeBridge();
+      // A download can outlast the interval, and its progress is what the notice should show.
+      if (install.disabled) return;
       if (!bridge || Date.now() - lastCheck < CHECK_INTERVAL_MS) return;
       lastCheck = Date.now();
       void bridge
         .checkUpdate()
         .then((offer) => {
-          if (!offer.available || !offer.versionName) return;
+          if (install.disabled || !offer.available || !offer.versionName)
+            return;
           text.textContent = `Version ${offer.versionName} av appen finns (du har ${offer.installed}).`;
           notice.hidden = false;
         })

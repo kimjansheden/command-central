@@ -38,6 +38,13 @@ public class SignedRequestTest {
   }
 
   @Test
+  public void waitsAsLongAsThePageAsksButNeverWithoutALimit() {
+    assertEquals(30_000, SignedRequest.readTimeoutMs(30_000));
+    for (Integer unusable : new Integer[] {null, 0, -1, 660_001})
+      assertEquals(660_000, SignedRequest.readTimeoutMs(unusable));
+  }
+
+  @Test
   public void allowsOnlyTheListedRoutes() {
     assertTrue(SignedRequest.allowed("GET", "api/snapshot"));
     assertTrue(SignedRequest.allowed("POST", "api/action"));

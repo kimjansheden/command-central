@@ -64,7 +64,10 @@ import org.json.JSONObject;
 @CapacitorPlugin(name = "CommandCentral")
 public class CommandCentralPlugin extends Plugin {
   private static final String KEY_ALIAS = "command-central-device";
-  private static final int MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
+  /** Room for the largest picture the server sends: 10 MiB, which is 13.4 MiB as base64. */
+  private static final int MAX_RESPONSE_BYTES = 14 * 1024 * 1024;
+  /** An update, or its offer, of which nothing has arrived for this long is given up. */
+  private static final int UPDATE_TIMEOUT_MS = 30_000;
   private static final String CANCELLED = "CANCELLED";
   private static final String INSTALL_PERMISSION = "INSTALL_PERMISSION";
   private static final String NO_UPDATE = "NO_UPDATE";
@@ -76,6 +79,7 @@ public class CommandCentralPlugin extends Plugin {
     String method = call.getString("method", "GET");
     String path = call.getString("path", "");
     String body = call.getString("body", "");
+    int timeoutMs = SignedRequest.readTimeoutMs(call.getInt("timeoutMs"));
     if (!SignedRequest.allowed(method, path)) {
       call.reject("Route not allowed");
       return;
@@ -83,7 +87,7 @@ public class CommandCentralPlugin extends Plugin {
     network.execute(
         () -> {
           try {
-            call.resolve(send(method, path, SignedRequest.bodyBytes(body)));
+            call.resolve(send(method, path, SignedRequest.bodyBytes(body), timeoutMs));
           } catch (Exception error) {
             call.reject("Request failed");
           }
@@ -248,7 +252,7 @@ public class CommandCentralPlugin extends Plugin {
 
   /** The newer version Command Central offers, or null. */
   private AppUpdate offeredUpdate() throws Exception {
-    JSObject reply = send("GET", "api/app/update", new byte[0]);
+    JSObject reply = send("GET", "api/app/update", new byte[0], UPDATE_TIMEOUT_MS);
     if (reply.getInteger("status", 0) != 200) throw new IllegalStateException("Unavailable");
     JSONObject offer = new JSONObject(reply.getString("body", "{}"));
     if (offer.isNull("versionCode")) return null;
@@ -266,7 +270,8 @@ public class CommandCentralPlugin extends Plugin {
     if (!directory.isDirectory() && !directory.mkdirs())
       throw new IllegalStateException("No cache");
     File apk = new File(directory, "CommandCentral.apk");
-    HttpURLConnection connection = connect("GET", "api/app/package", new byte[0]);
+    HttpURLConnection connection =
+        connect("GET", "api/app/package", new byte[0], UPDATE_TIMEOUT_MS);
     try {
       if (connection.getResponseCode() != 200) throw new IllegalStateException("Unavailable");
       MessageDigest digest = MessageDigest.getInstance("SHA-256");
@@ -316,8 +321,9 @@ public class CommandCentralPlugin extends Plugin {
   }
 
   /** Sends one signed request and reads its text response. */
-  private JSObject send(String method, String path, byte[] body) throws Exception {
-    HttpURLConnection connection = connect(method, path, body);
+  private JSObject send(String method, String path, byte[] body, int readTimeoutMs)
+      throws Exception {
+    HttpURLConnection connection = connect(method, path, body, readTimeoutMs);
     try {
       int status = connection.getResponseCode();
       JSObject result = new JSObject();
@@ -332,7 +338,8 @@ public class CommandCentralPlugin extends Plugin {
   }
 
   /** Opens one signed request and writes its body; redirects are never followed. */
-  private HttpURLConnection connect(String method, String path, byte[] body) throws Exception {
+  private HttpURLConnection connect(String method, String path, byte[] body, int readTimeoutMs)
+      throws Exception {
     long time = System.currentTimeMillis();
     byte[] nonceBytes = new byte[16];
     random.nextBytes(nonceBytes);
@@ -348,7 +355,7 @@ public class CommandCentralPlugin extends Plugin {
     try {
       connection.setInstanceFollowRedirects(false);
       connection.setConnectTimeout(15_000);
-      connection.setReadTimeout(660_000);
+      connection.setReadTimeout(readTimeoutMs);
       connection.setRequestMethod(method);
       connection.setRequestProperty("X-CC-Device", SignedRequest.deviceId(spki()));
       connection.setRequestProperty("X-CC-Time", Long.toString(time));

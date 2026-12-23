@@ -13,12 +13,13 @@ export type ApiResponse = {
 };
 
 type NativeBridge = {
-  /** Sends and signs one request to `path`, relative to the page's URL. */
+  /** Sends and signs one request to `path`, relative to the page's URL, and gives up after `timeoutMs` of silence. */
   request(options: {
     method: string;
     path: string;
     headers: Record<string, string>;
     body: string;
+    timeoutMs?: number;
   }): Promise<{ status: number; body: string }>;
   /** The phone's public key: P-256, SPKI DER, base64. */
   publicKey(): Promise<{ publicKey: string }>;
@@ -64,22 +65,58 @@ type ApiInit = {
   keepalive?: boolean;
 };
 
+/** A read is answered in seconds; a longer silence means that its answer was lost. */
+const READ_LIMIT_MS = 30_000;
+/** The server gives a provider's CLI 30 seconds to list its models, after up to 20 to find Gemini's in WSL. */
+const CATALOG_LIMIT_MS = 60_000;
+
+/**
+ * How long a read may take, by its path or its action. A lost answer would otherwise stop every later
+ * refresh. Anything else changes something and can rightly take minutes, so it has no limit here.
+ */
+const TIME_LIMITS_MS: Readonly<Record<string, number>> = {
+  'api/snapshot': READ_LIMIT_MS,
+  'api/health': READ_LIMIT_MS,
+  'api/session': READ_LIMIT_MS,
+  conversation: READ_LIMIT_MS,
+  search: READ_LIMIT_MS,
+  image: READ_LIMIT_MS,
+  'provider-models': CATALOG_LIMIT_MS,
+  'provider-skills': READ_LIMIT_MS,
+  'chat-settings': READ_LIMIT_MS,
+  'lifecycle-progress': READ_LIMIT_MS,
+};
+
+function timeLimit(path: string, init: ApiInit): number | undefined {
+  if (path !== 'api/action') return TIME_LIMITS_MS[path];
+  const { action } = JSON.parse(init.body ?? '{}') as { action?: string };
+  return TIME_LIMITS_MS[action ?? ''];
+}
+
 /** Calls the Command Central API at a path relative to the page, such as `api/snapshot`. */
 export async function api(
   path: string,
   init: ApiInit = {},
 ): Promise<ApiResponse> {
   const bridge = nativeBridge();
+  const limit = timeLimit(path, init);
   if (!bridge)
     return fetch(path, {
       cache: 'no-store',
       ...init,
+      ...(limit && {
+        signal: AbortSignal.any([
+          AbortSignal.timeout(limit),
+          ...(init.signal ? [init.signal] : []),
+        ]),
+      }),
     });
   const reply = await bridge.request({
     method: init.method ?? 'GET',
     path,
     headers: init.headers ?? {},
     body: init.body ?? '',
+    ...(limit && { timeoutMs: limit }),
   });
   if (init.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
   return {

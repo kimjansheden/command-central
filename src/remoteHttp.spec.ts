@@ -1,9 +1,17 @@
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { request as httpRequest, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  expect,
+  it,
+  vi,
+  type MockInstance,
+} from 'vitest';
 import type { CentralConfig } from './config';
 import { startCentralWeb } from './webServer';
 import { Refused } from './refused';
@@ -17,6 +25,8 @@ const HOST = 'phone.example.invalid';
 let temporary: string;
 let running: Awaited<ReturnType<typeof startCentralWeb>>;
 const execute = vi.fn();
+/** The server's clock: the real time until a test sets it. */
+let clock: MockInstance<() => number>;
 
 type Reply = { status: number; body: string };
 
@@ -126,6 +136,7 @@ async function unlockedPhone(): Promise<{
 }
 
 beforeEach(async () => {
+  clock = vi.spyOn(Date, 'now');
   execute.mockReset();
   execute.mockResolvedValue({ ok: true });
   temporary = await mkdtemp(path.join(os.tmpdir(), 'central-remote-http-'));
@@ -154,6 +165,7 @@ beforeEach(async () => {
   });
 });
 afterEach(async () => {
+  clock.mockRestore();
   for (const server of [running.server, running.remoteServer]) {
     server?.closeAllConnections();
     await new Promise<void>((resolve) => server?.close(() => resolve()));
@@ -374,6 +386,70 @@ it('refuses a forged, replayed, stale, tampered or unknown-key request', async (
   });
   expect(otherPath.status).toBe(401);
   expect(execute).toHaveBeenCalledTimes(1);
+});
+
+/**
+ * Sends `headers` with half of `body`; the returned function sends the rest and gives the reply. An
+ * answered probe afterwards means that the server has read the headers.
+ */
+async function half(
+  headers: Record<string, string>,
+  body: string,
+): Promise<() => Promise<Reply>> {
+  const address = running.remoteServer!.address() as AddressInfo;
+  const outgoing = httpRequest({
+    host: '127.0.0.1',
+    port: address.port,
+    path: '/api/attachments',
+    method: 'POST',
+    headers: {
+      Host: HOST,
+      'Content-Type': 'application/json',
+      'Content-Length': String(body.length),
+      ...headers,
+    },
+  });
+  const reply = new Promise<Reply>((resolve, reject) => {
+    outgoing.once('error', reject);
+    outgoing.once('response', (response) => {
+      let text = '';
+      response.on('data', (chunk: Buffer) => (text += chunk.toString()));
+      response.once('end', () =>
+        resolve({ status: response.statusCode ?? 0, body: text }),
+      );
+    });
+  });
+  const middle = Math.floor(body.length / 2);
+  await new Promise<void>((resolve) =>
+    outgoing.write(body.slice(0, middle), () => resolve()),
+  );
+  await raw(running.remoteServer!, '/api/health', {});
+  return () => {
+    outgoing.end(body.slice(middle));
+    return reply;
+  };
+}
+
+it('stores an attachment that takes minutes to arrive, and no copy of it', async () => {
+  const { phone } = await unlockedPhone();
+  const body = JSON.stringify({
+    name: 'synthetic.txt',
+    type: 'text/plain',
+    data: Buffer.from('synthetic-bytes').toString('base64'),
+  });
+  const sent = Date.now();
+  const headers = phone.headers('POST', 'api/attachments', body, sent);
+  const finish = await half(headers, body);
+  // The copy's headers arrive in time, and its body is held back until the nonce is spent.
+  clock.mockReturnValue(sent + 59_000);
+  const finishCopy = await half(headers, body);
+  clock.mockReturnValue(sent + 180_000);
+  expect((await finish()).status).toBe(200);
+  expect(await finishCopy()).toEqual({
+    status: 401,
+    body: '{"error":"Not signed"}',
+  });
+  expect((await (await half(headers, body))()).status).toBe(401);
 });
 
 it('keeps a newly paired phone waiting until the computer approves its fingerprint', async () => {

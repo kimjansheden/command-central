@@ -153,6 +153,7 @@ export async function serveRemoteHttp(
       time: header(request, 'x-cc-time'),
       nonce: header(request, 'x-cc-nonce'),
       signature: header(request, 'x-cc-signature'),
+      arrivedAtMs: Date.now(),
     };
     const deviceId = signed.device ?? '';
     const pairing = method === 'POST' && url.pathname === '/api/pair';

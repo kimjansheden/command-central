@@ -31,7 +31,8 @@ import { renderBulkActions, wireBulkLifecycle } from './bulkLifecycle';
 import { PhoneLocked, wirePhoneAccess } from './phoneAccess';
 import { wireDeviceAccess } from './deviceAccess';
 import { wireAppUpdate } from './appUpdate';
-import { api } from './transport';
+import { wireBackButton } from './backButton';
+import { api, nativeBridge } from './transport';
 
 const view: BrowserView = {
   ...structuredClone(initialView),
@@ -46,6 +47,8 @@ const view: BrowserView = {
   hiddenStatuses: storedHiddenStatuses(),
 };
 let reading = false;
+// The app shows the phone's layout from the start, also when the computer cannot be reached.
+if (nativeBridge()) document.body.classList.add('remote');
 
 /** Reads the shared server state; polling never invokes a message action. */
 async function loadSnapshot(): Promise<void> {
@@ -116,6 +119,7 @@ async function refresh(): Promise<void> {
   try {
     await loadSnapshot();
     view.notice = '';
+    phone.close();
     refreshReader(view);
     appUpdate.check();
   } catch (error) {
@@ -468,6 +472,7 @@ const refreshSearch = wireLiveSearch(view, render, (searchMessages) => {
 });
 const phone = wirePhoneAccess(() => void refresh());
 const appUpdate = wireAppUpdate();
+wireBackButton();
 void wireDeviceAccess();
 window.addEventListener('focus', () => {
   void refresh();

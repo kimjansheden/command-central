@@ -8,8 +8,9 @@ import {
 /**
  * Signed phone requests. The phone holds a non-exportable P-256 key and signs
  * every API call; the server verifies it against the public key registered at
- * pairing. A captured request cannot be replayed: it must be fresh, carry a
- * nonce not seen before, and be newer than the server process.
+ * pairing. A captured request cannot be replayed: it must be fresh when its
+ * headers arrive, carry a nonce not seen before, and be newer than the server
+ * process.
  *
  * Signed text, one field per line:
  *   CC1, METHOD, path relative to the public URL (for example `api/action`,
@@ -20,6 +21,8 @@ import {
 export const SIGNATURE_WINDOW_MS = 60_000;
 /** How far ahead of the server's clock a phone's time may be. */
 export const FUTURE_SKEW_MS = 5_000;
+/** How long a body may take after its headers: as long as Node lets a request take (`requestTimeout`). */
+export const BODY_WINDOW_MS = 300_000;
 const NONCE = /^[0-9a-f]{32}$/;
 const MAX_NONCES_PER_DEVICE = 10_000;
 
@@ -28,6 +31,8 @@ export type SignedHeaders = {
   time: string | undefined;
   nonce: string | undefined;
   signature: string | undefined;
+  /** When they arrived. The age is judged by this, since a slow link can carry the body for minutes. */
+  arrivedAtMs: number;
 };
 
 /** The text a phone signs for one request. */
@@ -81,30 +86,26 @@ export class SignatureVerifier {
   ) {}
 
   /**
-   * True when `headers` carry a fresh, unused, valid signature by `key` over
-   * this request. A nonce is spent only by a valid signature.
-   */
-  /**
    * Cheap checks that need no key or body: well-formed headers, a time inside
    * the window and after the server started, and a nonce not yet spent. Lets
    * the server refuse junk before reading a body or verifying a signature.
    */
   plausible(deviceId: string, headers: SignedHeaders): boolean {
-    const { time, nonce, signature } = headers;
+    const { time, nonce, signature, arrivedAtMs } = headers;
     if (!time || !nonce || !signature || !/^\d{13}$/.test(time)) return false;
     if (!NONCE.test(nonce) || signature.length > 200) return false;
     const timeMs = Number(time);
-    const now = this.now();
-    if (now - timeMs > SIGNATURE_WINDOW_MS) return false;
-    if (timeMs - now > FUTURE_SKEW_MS) return false;
+    if (arrivedAtMs - timeMs > SIGNATURE_WINDOW_MS) return false;
+    if (timeMs - arrivedAtMs > FUTURE_SKEW_MS) return false;
     if (timeMs < this.startedAtMs) return false;
     const spentUntil = this.seen.get(deviceId)?.get(nonce);
-    return spentUntil === undefined || spentUntil < now;
+    return spentUntil === undefined || spentUntil < this.now();
   }
 
   /**
    * True when `headers` carry a fresh, unused, valid signature by `key` over
-   * this request. Only a valid signature spends a nonce or takes memory.
+   * this request, whose body did not take too long. Only a valid signature
+   * spends a nonce or takes memory.
    */
   verify(
     key: KeyObject,
@@ -115,6 +116,7 @@ export class SignatureVerifier {
     body: Buffer,
   ): boolean {
     if (!this.plausible(deviceId, headers)) return false;
+    if (this.now() - headers.arrivedAtMs > BODY_WINDOW_MS) return false;
     const timeMs = Number(headers.time);
     const nonce = headers.nonce ?? '';
     let valid = false;
@@ -131,7 +133,10 @@ export class SignatureVerifier {
     return valid && this.spend(deviceId, nonce, timeMs);
   }
 
-  /** Records a spent nonce until it can no longer be inside the window. */
+  /**
+   * Records a spent nonce until no copy of the request can pass: the last one
+   * arrives as the signature grows too old, and its body then takes its time.
+   */
   private spend(deviceId: string, nonce: string, timeMs: number): boolean {
     const now = this.now();
     for (const [id, nonces] of this.seen) {
@@ -141,7 +146,7 @@ export class SignatureVerifier {
     }
     const nonces = this.seen.get(deviceId) ?? new Map<string, number>();
     if (nonces.size >= MAX_NONCES_PER_DEVICE) return false;
-    nonces.set(nonce, timeMs + SIGNATURE_WINDOW_MS);
+    nonces.set(nonce, timeMs + SIGNATURE_WINDOW_MS + BODY_WINDOW_MS);
     this.seen.set(deviceId, nonces);
     return true;
   }

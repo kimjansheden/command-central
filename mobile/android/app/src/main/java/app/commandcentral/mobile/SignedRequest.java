@@ -33,6 +33,16 @@ final class SignedRequest {
           "GET api/app/update",
           "GET api/app/package");
 
+  /** The longest wait for an answer: starting a chat or archiving many can take ten minutes. */
+  static final int MAX_READ_TIMEOUT_MS = 660_000;
+
+  /** The page's time limit for one call; without a usable one the longest applies. */
+  static int readTimeoutMs(Integer requested) {
+    // Java reads a zero as no limit at all.
+    if (requested == null || requested <= 0) return MAX_READ_TIMEOUT_MS;
+    return Math.min(requested, MAX_READ_TIMEOUT_MS);
+  }
+
   /** True only for an allowed route, exactly as written above. */
   static boolean allowed(String method, String path) {
     return path != null

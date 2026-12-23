@@ -1,5 +1,11 @@
 import { control } from './dom';
-import { api, BRIDGE_CANCELLED, nativeBridge, postJson } from './transport';
+import {
+  api,
+  BRIDGE_CANCELLED,
+  nativeBridge,
+  postJson,
+  type ApiResponse,
+} from './transport';
 
 /**
  * The phone side of access, shown while the phone's entrance refuses the
@@ -24,6 +30,9 @@ type Status = {
   unlockedUntilMs: number | null;
   canRegisterTitan: boolean;
 };
+
+/** What the entrance says about this phone: its status, that its clock is wrong, or null when it is not paired. */
+type Answer = Status | 'clock' | null;
 
 /** How often a phone waiting for approval asks again. */
 const APPROVAL_POLL_MS = 3000;
@@ -66,8 +75,33 @@ function ceremonyError(error: unknown): string {
   return 'Nyckeln kunde inte användas. Håll den stilla mot telefonens baksida hela tiden och försök igen.';
 }
 
-/** Wires the access dialog; `show` opens it at the right step, `onReady` runs once unlocked. */
-export function wirePhoneAccess(onReady: () => void): { show(): void } {
+/** The entrance refuses a paired phone's signature when its time is too far from the computer's. */
+async function clocksDiffer(response: ApiResponse): Promise<boolean> {
+  try {
+    const { error } = (await response.json()) as { error?: unknown };
+    return error === 'Not signed';
+  } catch {
+    return false;
+  }
+}
+
+function stepFor(answer: Answer) {
+  if (!answer) return 'code';
+  if (answer === 'clock') return 'clock';
+  if (!answer.approved) return 'approval';
+  if (answer.unlockedUntilMs !== null) return 'unlocked';
+  if (answer.titans) return 'login';
+  return answer.canRegisterTitan ? 'register' : 'expired';
+}
+
+/**
+ * Wires the access dialog. `show` opens it at the right step, `close` ends it once the entrance has
+ * answered, and `onReady` runs once unlocked.
+ */
+export function wirePhoneAccess(onReady: () => void): {
+  show(): void;
+  close(): void;
+} {
   const dialog = control<HTMLDialogElement>('#pair-dialog');
   const title = control<HTMLElement>('#pair-title');
   const hint = control<HTMLElement>('#pair-hint');
@@ -78,22 +112,32 @@ export function wirePhoneAccess(onReady: () => void): { show(): void } {
   const titanStep = control<HTMLButtonElement>('#titan-action');
   const done = control<HTMLButtonElement>('#titan-done');
   const status = control<HTMLElement>('#pair-status');
-  let step: 'register' | 'login' | 'spare' = 'login';
+  /** The step shown; none before the entrance has answered for an opened dialog. */
+  let step: ReturnType<typeof stepFor> | 'spare' | undefined;
+
+  /** The user is offered a spare key or waits for a step of their own, which decides what comes next. */
+  const occupied = () =>
+    step === 'spare' || titanStep.disabled || submit.disabled;
 
   function showOnly(...visible: HTMLElement[]): void {
     for (const element of [codeStep, titanStep, done])
       element.hidden = !visible.includes(element);
   }
 
-  async function readStatus(): Promise<Status | null> {
+  async function readStatus(): Promise<Answer> {
     const response = await api('api/session');
-    if (response.status === 401) return null;
+    if (response.status === 401)
+      return (await clocksDiffer(response)) ? 'clock' : null;
     const value = await response.json();
     if (!isStatus(value)) throw new Error('Invalid status');
     return value;
   }
 
-  function present(current: Status | null, spare = false): void {
+  function present(
+    current: Answer,
+    next: typeof step = stepFor(current),
+  ): void {
+    step = next;
     status.textContent = '';
     if (!current) {
       title.textContent = 'Koppla den här telefonen';
@@ -103,48 +147,52 @@ export function wirePhoneAccess(onReady: () => void): { show(): void } {
       showOnly(codeStep);
       return;
     }
+    if (current === 'clock') {
+      title.textContent = 'Klockorna går olika';
+      hint.textContent =
+        'Telefonen är fortfarande kopplad, men dess klocka och datorns skiljer sig för mycket. Ställ in automatisk tid på båda. Appen fortsätter av sig själv när klockorna stämmer.';
+      showOnly();
+      return;
+    }
     if (!current.approved) {
       title.textContent = 'Godkänn telefonen på datorn';
       hint.textContent = `Telefonen är kopplad men måste godkännas under Koppla telefon på datorn. Kontrollera att datorn visar samma kod: ${current.fingerprint}`;
       showOnly();
       window.setTimeout(() => {
-        if (dialog.open)
+        if (dialog.open && step === 'approval')
           void readStatus()
             .then((next) => present(next))
             .catch(() => present(current));
       }, APPROVAL_POLL_MS);
       return;
     }
-    if (spare) {
-      step = 'spare';
+    if (step === 'spare') {
       title.textContent = 'Lägg till en reservnyckel';
       hint.textContent = `Du kan registrera en andra Titan nu, ifall den första kommer bort. ${HOLD}`;
       titanStep.textContent = 'Registrera reservnyckel';
       showOnly(titanStep, done);
       return;
     }
-    if (current.unlockedUntilMs !== null) {
+    if (step === 'unlocked') {
       dialog.close();
       onReady();
       return;
     }
-    if (!current.titans) {
-      if (!current.canRegisterTitan) {
-        title.textContent = 'Koppla om telefonen';
-        hint.textContent =
-          'Titan måste registreras inom tio minuter efter godkännandet. Skapa en ny kod under Koppla telefon på datorn och skanna den här.';
-        input.value = '';
-        showOnly(codeStep);
-        return;
-      }
-      step = 'register';
+    if (step === 'expired') {
+      title.textContent = 'Koppla om telefonen';
+      hint.textContent =
+        'Titan måste registreras inom tio minuter efter godkännandet. Skapa en ny kod under Koppla telefon på datorn och skanna den här.';
+      input.value = '';
+      showOnly(codeStep);
+      return;
+    }
+    if (step === 'register') {
       title.textContent = 'Registrera din Titan';
       hint.textContent = `Telefonen är godkänd. Registrera nu den Titan som ska låsa upp den. ${HOLD}`;
       titanStep.textContent = 'Registrera Titan';
       showOnly(titanStep);
       return;
     }
-    step = 'login';
     title.textContent = 'Lås upp med Titan';
     hint.textContent = HOLD;
     titanStep.textContent = 'Lås upp';
@@ -164,8 +212,9 @@ export function wirePhoneAccess(onReady: () => void): { show(): void } {
       const { publicKey } = await bridge.publicKey();
       const response = await postJson('api/pair', { code, publicKey });
       if (!response.ok) {
-        status.textContent =
-          'Koden är ogiltig eller har gått ut. Skapa en ny kod på datorn.';
+        status.textContent = (await clocksDiffer(response))
+          ? 'Telefonens och datorns klockor skiljer sig för mycket. Ställ in automatisk tid på båda och försök igen.'
+          : 'Koden är ogiltig eller har gått ut. Skapa en ny kod på datorn.';
         return;
       }
       present(await readStatus());
@@ -252,7 +301,7 @@ export function wirePhoneAccess(onReady: () => void): { show(): void } {
         const unlocked = await login();
         if (!unlocked) return;
         if (unlocked.titans < 2 && unlocked.canRegisterTitan)
-          present(unlocked, true);
+          present(unlocked, 'spare');
         else present(unlocked);
         return;
       }
@@ -272,7 +321,10 @@ export function wirePhoneAccess(onReady: () => void): { show(): void } {
 
   return {
     show() {
-      if (!dialog.open) dialog.showModal();
+      if (!dialog.open) {
+        step = undefined;
+        dialog.showModal();
+      }
       if (!nativeBridge()) {
         title.textContent = 'Använd Command Central-appen';
         hint.textContent =
@@ -281,10 +333,17 @@ export function wirePhoneAccess(onReady: () => void): { show(): void } {
         return;
       }
       void readStatus()
-        .then((current) => present(current))
+        .then((current) => {
+          // Every refresh of a locked page comes here; a step already shown keeps its code and message.
+          if (!occupied() && stepFor(current) !== step) present(current);
+        })
         .catch(() => {
-          status.textContent = 'Datorn svarar inte. Försök igen om en stund.';
+          if (!step)
+            status.textContent = 'Datorn svarar inte. Försök igen om en stund.';
         });
+    },
+    close() {
+      if (!occupied()) dialog.close();
     },
   };
 }
