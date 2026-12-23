@@ -190,9 +190,18 @@ export type ConversationPage = {
   running: boolean | null;
   delta: boolean;
 };
+/** A folder a new chat can start in. */
+export type ProjectFolder = {
+  /** What the chats there show as their project: a Codex project's name, else the folder. */
+  name: string;
+  folder: string;
+  /** One of Codex's saved projects, the only folders Codex starts chats in. */
+  codex?: true;
+};
 export type Snapshot = {
   readAtMs: number;
   chats: Chat[];
+  projects?: ProjectFolder[];
   groups: Group[];
   familySort?: FamilySort;
   dashboardLayout?: DashboardLayout;

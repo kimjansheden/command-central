@@ -1,7 +1,7 @@
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readChatSettings, validateChatSettings } from './chatSettings';
 import { CentralRequestSchema, type CentralConfig } from './config';
 import { applyDesktopSettings } from './desktopSettings';
@@ -14,9 +14,16 @@ import {
 import { withCentralLock } from './storage';
 import { syntheticChat } from './testFixtures';
 import { saveAttachment } from './attachments';
+import { normalizePath } from '../chat-core/main/sources/paths.ts';
+import type { Snapshot } from '../types';
 
 const claudeNativeId = 'local_10000000-0000-4000-8000-000000000003';
 const claudeKey = `claude:${claudeNativeId}`;
+
+/** A folder that exists, written as the provider stores' readers write it. */
+const projectRoot = vi.hoisted(() =>
+  process.cwd().replaceAll('\\', '/').toLowerCase(),
+);
 
 vi.mock('./sources', () => ({
   centralSources: () => ({}),
@@ -37,7 +44,13 @@ vi.mock('./sources', () => ({
           archived: true,
         },
       ],
-      codexProjects: [],
+      codexProjects: [
+        {
+          id: 'synthetic-project',
+          name: 'Synthetic project',
+          roots: [projectRoot],
+        },
+      ],
     },
     {
       ok: true,
@@ -119,6 +132,76 @@ it('never publishes archived provider records in a snapshot', async () => {
     chats: [{ key: claudeKey }, { key: request.chatKeys[0] }],
   });
   expect(JSON.stringify(result)).not.toContain('Invented archived task');
+});
+
+describe('creating a chat', () => {
+  const create = {
+    action: 'create-chat' as const,
+    requestId: request.requestId,
+    provider: 'codex' as const,
+    prompt: 'Synthetic assignment',
+  };
+
+  it.runIf(process.platform === 'win32')(
+    'lists where a chat can start and refuses a Codex chat elsewhere before anything is recorded',
+    async () => {
+      const snapshot = await dispatchCentral(config, { action: 'snapshot' });
+      expect(snapshot).toMatchObject({
+        projects: [
+          { name: 'Synthetic project', folder: projectRoot, codex: true },
+        ],
+      });
+      const before = await readdir(config.dataDir);
+      await expect(
+        dispatchCentral(config, { ...create, folder: config.dataDir }),
+      ).rejects.toThrow('Codex startar bara chattar i projekt');
+      expect(await readdir(config.dataDir)).toEqual(before);
+    },
+  );
+
+  it('names a missing folder rather than a model that cannot be checked in it', async () => {
+    const folder = path.join(config.dataDir, 'missing');
+    await expect(
+      dispatchCentral(config, {
+        ...create,
+        provider: 'gemini',
+        folder,
+        model: 'synthetic-model',
+      }),
+    ).rejects.toThrow(`Projektmappen finns inte på datorn: ${folder}`);
+  });
+
+  it('answers a repeated request with its recorded outcome and lists that chat under its folder', async () => {
+    const nativeId = '10000000-0000-4000-8000-000000000009';
+    const folder = path.join(config.dataDir, 'Removed');
+    await writeFile(
+      path.join(config.dataDir, `launch-${create.requestId}.json`),
+      JSON.stringify({
+        requestId: create.requestId,
+        state: 'created',
+        folder,
+        chat: {
+          key: `codex:${nativeId}`,
+          source: 'codex',
+          nativeId,
+          title: 'Synthetic created chat',
+          project: 'Removed',
+          status: 'unknown',
+          touchedAtMs: 40,
+          href: null,
+        },
+      }),
+    );
+    await expect(
+      dispatchCentral(config, { ...create, folder }),
+    ).resolves.toMatchObject({ reused: true, chat: { nativeId } });
+    const { chats } = (await dispatchCentral(config, {
+      action: 'snapshot',
+    })) as Snapshot;
+    expect(chats.find((chat) => chat.nativeId === nativeId)?.project).toBe(
+      normalizePath(folder),
+    );
+  });
 });
 
 it('rejects malformed and unsupported provider links before starting a native launcher', async () => {

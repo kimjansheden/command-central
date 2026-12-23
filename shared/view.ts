@@ -26,6 +26,8 @@ export function mergeSnapshot(
   const current = new Set(incoming.chats.map((chat) => chat.key));
   return {
     ...incoming,
+    // Codex's saved projects are read with its chats, so they are kept with them.
+    projects: (failed.has('codex') && previous?.projects) || incoming.projects,
     chats: [
       ...incoming.chats,
       ...(previous?.chats ?? []).filter(

@@ -5,6 +5,7 @@ import {
   findModel,
   type CatalogModel,
 } from '../shared/modelCatalog';
+import { isFullPath } from '../shared/fullPath';
 
 type Model = CatalogModel & {
   label: string;
@@ -101,11 +102,8 @@ function renderDaybreak(
   daybreak: HTMLSelectElement,
   option: string | undefined,
 ): void {
-  // A catalog that could not be read says nothing about the models, so a choice already made stays.
   const offered =
-    option !== undefined &&
-    (catalog.models.some((entry) => entry.daybreak) ||
-      (!!chosen && !catalog.models.length));
+    option !== undefined && catalog.models.some((entry) => entry.daybreak);
   daybreak.replaceChildren(
     new Option(option ?? '', ''),
     ...(offered ? [new Option('På', ON), new Option('Av', OFF)] : []),
@@ -225,7 +223,10 @@ export function validateChoices(
   return issue;
 }
 
-/** Reads a catalog for a provider and, when given, a project; malformed responses cannot enable an explicit choice. */
+/**
+ * Reads a catalog for a provider and, when given, a project's folder. A name in place of the folder is
+ * left out, because the server refuses it. Malformed responses cannot enable an explicit choice.
+ */
 export async function fetchCatalog(
   provider: string,
   folder = '',
@@ -239,7 +240,7 @@ export async function fetchCatalog(
     body: JSON.stringify({
       action: 'provider-models',
       provider,
-      folder: folder || undefined,
+      folder: isFullPath(folder) ? folder.trim() : undefined,
     }),
   });
   if (!response.ok) throw new Error('Catalog unavailable');
@@ -248,12 +249,21 @@ export async function fetchCatalog(
   return result;
 }
 
-/** Refreshes provider/project metadata while retaining selection intent and ignoring superseded responses. */
+/** What a catalog that could not be fetched leaves: no models, so the provider's defaults. */
+const UNFETCHED: Catalog = {
+  models: [],
+  source: '',
+  fetchedAtMs: 0,
+  error: 'Modellkatalogen kunde inte hämtas. Providerns standard kan användas.',
+};
+
+/** Reads the models when the form opens and when what decides them changes; the choices made are kept. */
 export function wireProviderModels(): () => Promise<void> {
   let generation = 0;
   let loadedProvider = '';
-  let catalog: Catalog = { models: [], source: '', fetchedAtMs: 0 };
+  let catalog = UNFETCHED;
   const provider = control<HTMLSelectElement>('#new-provider');
+  const folder = control<HTMLInputElement>('#new-folder');
   const controls: ChoiceControls = {
     model: control('#new-model'),
     effort: control('#new-effort'),
@@ -283,33 +293,31 @@ export function wireProviderModels(): () => Promise<void> {
       submit.disabled =
         true;
     status.textContent = 'Hämtar modeller…';
-    try {
-      const result = await fetchCatalog(
-        requestedProvider,
-        control<HTMLInputElement>('#new-folder').value.trim(),
-      );
-      if (current !== generation) return;
-      catalog = result;
-      status.textContent =
-        catalog.error ??
-        `${catalog.source} · ${catalog.models.length} modeller · ${new Date(catalog.fetchedAtMs).toLocaleString('sv-SE')}`;
-    } catch {
-      if (current !== generation) return;
-      catalog = { models: [], source: '', fetchedAtMs: 0 };
-      status.textContent =
-        'Modellkatalogen kunde inte hämtas. Providerns standard kan användas.';
-    } finally {
-      if (current === generation) {
-        loadedProvider = requestedProvider;
-        renderChoices(catalog, chosen, controls, providerDefault(catalog));
-        model.disabled = daybreak.disabled = false;
-        validate();
-      }
-    }
+    const read = await fetchCatalog(requestedProvider, folder.value).catch(
+      () => UNFETCHED,
+    );
+    if (current !== generation) return;
+    // Models read earlier for the provider still stand, and with them a choice already made.
+    const kept =
+      !read.models.length &&
+      loadedProvider === requestedProvider &&
+      catalog.models.length > 0;
+    if (!kept) catalog = read;
+    status.textContent = kept
+      ? 'Modellkatalogen kunde inte hämtas igen. Modellerna från förra läsningen visas.'
+      : (read.error ??
+        `${read.source} · ${read.models.length} modeller · ${new Date(read.fetchedAtMs).toLocaleString('sv-SE')}`);
+    loadedProvider = requestedProvider;
+    renderChoices(catalog, chosen, controls, providerDefault(catalog));
+    model.disabled = daybreak.disabled = false;
+    validate();
   };
-  provider.onchange = control<HTMLInputElement>('#new-folder').onchange =
-    () => {
-      void load();
-    };
+  provider.onchange = () => {
+    void load();
+  };
+  folder.onchange = () => {
+    // Only for Gemini does a project decide the models; without any, reading is tried again.
+    if (provider.value === 'gemini' || !catalog.models.length) void load();
+  };
   return load;
 }

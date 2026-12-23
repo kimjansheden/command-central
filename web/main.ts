@@ -151,6 +151,11 @@ async function act(
       },
       body: JSON.stringify(request),
     });
+    if (response.status === 422) {
+      // Refused before anything was done, for a reason the operator can act on.
+      view.notice = ((await response.json()) as { error: string }).error;
+      return;
+    }
     if (!response.ok) throw new Error('Action failed');
     const outcome = (await response.json()) as {
       state?: string;

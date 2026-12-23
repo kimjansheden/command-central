@@ -69,6 +69,9 @@ export async function requestCentralWeb(
       ),
     },
   );
+  if (response.status === 422)
+    // Refused before anything was done; the server says why.
+    throw new Error(((await response.json()) as { error: string }).error);
   if (!response.ok) throw new Error('Command Central server request failed');
   return (await response.json()) as unknown;
 }

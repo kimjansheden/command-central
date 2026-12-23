@@ -13,6 +13,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { CentralConfig, CentralRequest } from './config';
 import { startCentralWeb } from './webServer';
 import { centralWebAddress, requestCentralWeb } from './webClient';
+import { StartRefused } from './startFolders';
 
 let temporary: string;
 let config: CentralConfig;
@@ -250,6 +251,24 @@ it('lets the optional plugin client use the same verified server and command con
     { action: 'snapshot' },
     { action: 'delete-group', id: 'personal:synthetic' },
   ]);
+});
+
+it('tells a client why a start was refused, and nothing about any other failure', async () => {
+  const create = {
+    action: 'create-chat' as const,
+    requestId: '10000000-0000-4000-8000-000000000001',
+    provider: 'codex' as const,
+    folder: config.dataDir,
+    prompt: 'Synthetic assignment',
+  };
+  execute.mockRejectedValueOnce(new StartRefused('Synthetic reason'));
+  await expect(requestCentralWeb(config, create)).rejects.toThrow(
+    'Synthetic reason',
+  );
+  execute.mockRejectedValueOnce(new Error('PRIVATE synthetic exception'));
+  await expect(requestCentralWeb(config, create)).rejects.toThrow(
+    'Command Central server request failed',
+  );
 });
 
 it('forwards declared client and gesture metadata through the same HTTP action boundary', async () => {

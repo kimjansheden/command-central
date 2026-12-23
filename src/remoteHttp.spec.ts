@@ -6,6 +6,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { CentralConfig } from './config';
 import { startCentralWeb } from './webServer';
+import { StartRefused } from './startFolders';
 import { SoftPhone, SoftTitan } from './__fixtures__/softKeys';
 
 // Synthetic public address of the relay; nothing resolves it.
@@ -455,6 +456,57 @@ it('requires an unlocked phone for model catalogs, chat settings and chat creati
       trigger: 'command',
     });
   }
+});
+
+it('starts a chat in the folder of a project that an older app names', async () => {
+  const { phone } = await unlockedPhone();
+  const folder = path.join(os.tmpdir(), 'synthetic-project');
+  const projects = [
+    { name: 'Synthetic project', folder, codex: true },
+    { name: 'Same name', folder: path.join(folder, 'one'), codex: true },
+    { name: 'Same name', folder: path.join(folder, 'two'), codex: true },
+  ];
+  execute.mockImplementation(({ action }: { action: string }) =>
+    Promise.resolve(action === 'snapshot' ? { projects } : { ok: true }),
+  );
+  const creation = {
+    action: 'create-chat',
+    requestId: '40000000-0000-4000-8000-000000000004',
+    provider: 'codex',
+    prompt: 'Syntetisk',
+  };
+  for (const action of [
+    { action: 'provider-models', provider: 'codex' },
+    creation,
+  ]) {
+    const named = { ...action, folder: 'Synthetic project' };
+    expect((await signed(phone, 'POST', 'api/action', named)).status).toBe(200);
+    expect(execute).toHaveBeenLastCalledWith(
+      { ...action, folder },
+      { client: 'mobile', trigger: 'command' },
+    );
+  }
+  // Nothing is started in a project that is unknown or that shares its name with another.
+  for (const name of ['Another project', 'Same name']) {
+    const unclear = { ...creation, folder: name };
+    expect((await signed(phone, 'POST', 'api/action', unclear)).status).toBe(
+      400,
+    );
+  }
+});
+
+it('tells the phone why a chat could not be started', async () => {
+  const { phone } = await unlockedPhone();
+  execute.mockRejectedValue(new StartRefused('Syntetiskt skäl'));
+  expect(
+    await signed(phone, 'POST', 'api/action', {
+      action: 'create-chat',
+      requestId: '40000000-0000-4000-8000-000000000005',
+      provider: 'codex',
+      folder: path.join(os.tmpdir(), 'synthetic-project'),
+      prompt: 'Syntetisk',
+    }),
+  ).toEqual({ status: 422, body: '{"error":"Syntetiskt skäl"}' });
 });
 
 it('refuses actions reserved for the computer and its pairing controls', async () => {

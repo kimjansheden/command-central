@@ -5,6 +5,7 @@ import { parseFamilyOrigin, type FamilyOrigin } from './familyHistory';
 import {
   isJson,
   json,
+  jsonFailure,
   originAllowed,
   readAction,
   readJson,
@@ -121,9 +122,7 @@ export async function serveCentralHttp(
     if (request.method === 'GET')
       return serveAsset(url.pathname, response, context.files);
     json(response, 404, { error: 'Not found' });
-  } catch {
-    json(response, 503, {
-      error: 'Begäran misslyckades. Tidigare data och kvitton har bevarats.',
-    });
+  } catch (error) {
+    jsonFailure(response, error);
   }
 }

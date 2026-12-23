@@ -1,9 +1,18 @@
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  realpath,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { CentralConfig, CentralRequest } from './config';
 import { createProviderChat, readCreatedChats, runGemini } from './launchers';
+import { normalizePath } from '../chat-core/main/sources/paths.ts';
+import { StartRefused } from './startFolders';
 import { auditCentralMessage } from './transport';
 
 vi.mock('./transport', () => ({ auditCentralMessage: vi.fn() }));
@@ -61,6 +70,38 @@ it('uses the native Codex launcher once and retains only metadata', async () => 
     'PRIVATE',
   );
   expect(await readdir(path.join(config.dataDir, 'launch-input'))).toEqual([]);
+});
+
+it.runIf(process.platform === 'win32')(
+  'starts and records a chat in a listed folder under the spelling it has on disk',
+  async () => {
+    const folder = path.join(await realpath(config.dataDir), 'Mixed Case');
+    await mkdir(folder);
+    run.mockResolvedValue(
+      JSON.stringify({ threadId: '10000000-0000-4000-8000-000000000001' }),
+    );
+    await createProviderChat(
+      config,
+      { ...request, folder: normalizePath(folder)! },
+      run,
+    );
+    const args = run.mock.calls[0]?.[1] as string[];
+    expect(args[args.indexOf('--folder') + 1]).toBe(folder);
+    expect(run.mock.calls[0]?.[2]).toBe(folder);
+    expect(await readCreatedChats(config)).toMatchObject([{ folder }]);
+  },
+);
+
+it('refuses a folder that does not exist before anything is recorded', async () => {
+  await expect(
+    createProviderChat(
+      config,
+      { ...request, folder: path.join(config.dataDir, 'missing') },
+      run,
+    ),
+  ).rejects.toThrow(StartRefused);
+  expect(run).not.toHaveBeenCalled();
+  expect(await readdir(config.dataDir)).toEqual([]);
 });
 
 it.each([

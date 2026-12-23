@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { readFile, writeFile, mkdir, readdir, stat } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, readdir } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import path from 'node:path';
 import { z } from 'zod';
@@ -11,6 +11,7 @@ import { writeCentralJson } from './storage';
 import { DaybreakOutcome, daybreakArguments, daybreakNote } from './daybreak';
 import { centralLabel } from './model';
 import { geminiRuntime, geminiWorkingCommand } from './geminiRuntime';
+import { startFolder } from './startFolders';
 
 type CreateRequest = Extract<CentralRequest, { action: 'create-chat' }>;
 type Run = (
@@ -311,25 +312,33 @@ async function launchGemini(
   };
 }
 
+type RecordedChat = CreatedChat & { reused?: boolean };
+
+/** The recorded outcome of an earlier creation request with this id, or null when there is none. */
+export async function recordedLaunch(
+  config: CentralConfig,
+  requestId: string,
+): Promise<RecordedChat | null> {
+  try {
+    const file = path.join(config.dataDir, `launch-${requestId}.json`);
+    const record = LaunchRecord.parse(JSON.parse(await readFile(file, 'utf8')));
+    return { ...record, reused: true };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
 /** Persists intent before provider creation. Repeated ids return the recorded outcome without starting another chat. */
 export async function createProviderChat(
   config: CentralConfig,
-  request: CreateRequest,
+  requested: CreateRequest,
   run: Run = runProcess,
-): Promise<CreatedChat & { reused?: boolean }> {
-  const file = `launch-${request.requestId}.json`;
-  try {
-    return {
-      ...LaunchRecord.parse(
-        JSON.parse(await readFile(path.join(config.dataDir, file), 'utf8')),
-      ),
-      reused: true,
-    };
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-  }
-  if (!(await stat(request.folder)).isDirectory())
-    throw new Error('Project folder required');
+): Promise<RecordedChat> {
+  const recorded = await recordedLaunch(config, requested.requestId);
+  if (recorded) return recorded;
+  const file = `launch-${requested.requestId}.json`;
+  const request = { ...requested, folder: await startFolder(requested.folder) };
   if (request.provider === 'gemini' && !config.geminiCommand)
     throw new Error('Configure geminiCommand');
   if (request.provider !== 'gemini' && !config.skillsRoot)

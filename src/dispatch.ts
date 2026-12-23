@@ -3,10 +3,10 @@ import path from 'node:path';
 import type {
   CentralConfig,
   CentralRequest,
-  CentralGroup,
   CentralStateRequest,
 } from './config';
 import type { Chat } from '../types';
+import { normalizePath } from '../chat-core/main/sources/paths.ts';
 import {
   codexTurnArguments,
   hasChatSettings,
@@ -31,7 +31,17 @@ import {
   type FamilyOrigin,
 } from './familyHistory';
 import { readTags, changeTags } from './tags';
-import { createProviderChat, readCreatedChats, runGemini } from './launchers';
+import {
+  createProviderChat,
+  readCreatedChats,
+  recordedLaunch,
+  runGemini,
+} from './launchers';
+import {
+  projectFolders,
+  requireCodexProject,
+  startFolder,
+} from './startFolders';
 import { readGeminiHistory, geminiSession } from './geminiHistory';
 import { scheduleSearchIndex, searchChats } from './chatSearch';
 import { assignedWorkItems } from './assignedWorkItems';
@@ -194,13 +204,21 @@ async function sendToTarget(
 async function createChatInFamily(
   config: CentralConfig,
   request: Extract<CentralRequest, { action: 'create-chat' }>,
-  groups: CentralGroup[],
+  { snapshot, results }: Awaited<ReturnType<typeof readCentralState>>,
   origin: FamilyOrigin,
 ) {
-  const resolved = await validateProviderChoice(config, request);
+  // A repeated request gets its recorded outcome, whatever has changed since.
+  const recorded = await recordedLaunch(config, request.requestId);
+  if (recorded) return recorded;
+  await requireCodexProject(request, results);
+  const resolved = await validateProviderChoice(config, {
+    ...request,
+    // The project can decide the models, so a folder that is gone is told before them.
+    folder: await startFolder(request.folder),
+  });
   if (
     request.familyId &&
-    !groups.some((group) => group.id === request.familyId)
+    !snapshot.groups.some((group) => group.id === request.familyId)
   )
     throw new Error('Family not found');
   const created = await createProviderChat(config, resolved);
@@ -253,7 +271,13 @@ async function readCentralState(config: CentralConfig) {
       record.chat.source !== 'claude-cli' &&
       !known.has(record.chat.key) &&
       !lifecycle.deleteRequested.includes(record.chat.key)
-        ? [record.chat]
+        ? [
+            {
+              ...record.chat,
+              // Listed under its folder, as its source will list it.
+              project: normalizePath(record.folder) ?? record.chat.project,
+            },
+          ]
         : [],
     ),
   );
@@ -291,7 +315,7 @@ async function readCentralState(config: CentralConfig) {
       .filter((source) => !source.ok)
       .map((source) => source.source),
   );
-  return { sources, snapshot };
+  return { sources, snapshot, results };
 }
 
 /** Persists new delivery receipts so an expired native receipt cannot downgrade a confirmed outcome. */
@@ -330,13 +354,14 @@ async function dispatchUnlocked(
     await access(path.join(config.dataDir, 'families.json'));
     return changeFamilies(config, request, origin);
   }
-  const { sources, snapshot } = await readCentralState(config);
+  const state = await readCentralState(config);
+  const { sources, snapshot } = state;
   if (request.action === 'manage-chats')
     return manageChats(config, request, snapshot.chats);
   if (request.action === 'rename-chats')
     return renameChats(config, request, snapshot.chats);
   if (request.action === 'create-chat')
-    return createChatInFamily(config, request, snapshot.groups, origin);
+    return createChatInFamily(config, request, state, origin);
   if (request.action === 'snapshot') {
     const chats = snapshot.chats.filter((chat) => !chat.archived);
     const receipts = await readConfirmedReceipts(config);
@@ -349,6 +374,7 @@ async function dispatchUnlocked(
     return {
       ...snapshot,
       chats,
+      projects: await projectFolders(state.results, chats),
       groups: orderFamilies(snapshot.groups, chats, familySort),
       familySort,
       dashboardLayout,

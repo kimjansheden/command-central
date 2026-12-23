@@ -1,5 +1,6 @@
 import { createReadStream } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import QRCode from 'qrcode';
 import { latestRelease } from './appRelease';
@@ -7,10 +8,12 @@ import { MAX_UPLOAD_BODY_BYTES, type StoredAttachment } from './attachments';
 import { z } from 'zod';
 import type { CentralRequest } from './config';
 import type { FamilyOrigin } from './familyHistory';
+import type { Snapshot } from '../types';
 import {
   addressedTo,
   isJson,
   json,
+  jsonFailure,
   MAX_ACTION_BYTES,
   parseAction,
   parseJson,
@@ -86,6 +89,29 @@ export type RemoteContext = {
 function header(request: IncomingMessage, name: string): string | undefined {
   const value = request.headers[name];
   return typeof value === 'string' ? value : undefined;
+}
+
+const FROM_PHONE: FamilyOrigin = { client: 'mobile', trigger: 'command' };
+
+/**
+ * An installed app is updated by hand, so its page can be older than this server. An older page sends a
+ * project's name where the folder belongs, and the name is exchanged for that project's folder.
+ */
+async function withProjectFolder(
+  value: unknown,
+  context: RemoteContext,
+): Promise<unknown> {
+  const named = z.looseObject({ folder: z.string() }).safeParse(value).data;
+  if (!named || path.isAbsolute(named.folder)) return value;
+  const { projects } = (await context.execute(
+    { action: 'snapshot' },
+    FROM_PHONE,
+  )) as Snapshot;
+  const [project, another] = (projects ?? []).filter(
+    ({ name }) => name === named.folder,
+  );
+  // Two projects of one name cannot be told apart, so neither is chosen.
+  return project && !another ? { ...named, folder: project.folder } : value;
 }
 
 const MAX_PAIR_BYTES = 2000;
@@ -226,10 +252,7 @@ export async function serveRemoteHttp(
       return json(
         response,
         200,
-        await context.execute(
-          { action: 'snapshot' },
-          { client: 'mobile', trigger: 'command' },
-        ),
+        await context.execute({ action: 'snapshot' }, FROM_PHONE),
       );
     if (method === 'GET' && url.pathname === '/api/app/update') {
       const release = context.appReleaseDir
@@ -267,7 +290,7 @@ export async function serveRemoteHttp(
         : json(response, 400, { error: 'Filen kunde inte tas emot.' });
     }
     if (method === 'POST' && url.pathname === '/api/action') {
-      const action = parseAction(value);
+      const action = parseAction(await withProjectFolder(value, context));
       if (!action) return json(response, 400, { error: 'Invalid request' });
       if (!REMOTE_ACTIONS.has(action.action))
         return json(response, 403, { error: 'Not available from a phone' });
@@ -275,19 +298,13 @@ export async function serveRemoteHttp(
       if (action.action === 'manage-chats' && action.operation === 'delete')
         return json(response, 403, { error: 'Not available from a phone' });
       // Only signed content counts here, so unsigned headers set no metadata.
-      return json(
-        response,
-        200,
-        await context.execute(action, { client: 'mobile', trigger: 'command' }),
-      );
+      return json(response, 200, await context.execute(action, FROM_PHONE));
     }
     json(response, 404, { error: 'Not found' });
-  } catch {
+  } catch (error) {
     // A download that breaks off has already sent its headers.
     if (response.headersSent) return void response.destroy();
-    json(response, 503, {
-      error: 'Begäran misslyckades. Tidigare data och kvitton har bevarats.',
-    });
+    jsonFailure(response, error);
   }
 }
 

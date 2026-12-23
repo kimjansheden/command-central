@@ -4,6 +4,7 @@ import type {
   ChatKey,
   SourceReadResult,
 } from '../chat-core/shared/contracts.ts';
+import { mergeSnapshot } from '../shared/view';
 import { centralLabel, centralSnapshot, relatedChatGroups } from './model';
 
 // All ids, paths, timestamps and credential-shaped strings in these fixtures are invented.
@@ -92,4 +93,33 @@ it('never includes source exceptions, raw signals or unknown fields in the displ
     readAtMs: null,
   });
   expect(snapshot.chats[0]?.href).toBe(`codex://threads/${first.slice(6)}`);
+});
+
+it('keeps Codex projects with the Codex chats while Codex cannot be read', () => {
+  const read = (ok: boolean, name: string) => ({
+    ...centralSnapshot(
+      [
+        ok
+          ? {
+              ok,
+              source: 'codex',
+              readAtMs: 30,
+              chats: [syntheticChat()],
+              codexProjects: [],
+            }
+          : { ok, source: 'codex', attemptedAtMs: 30, error: 'Synthetic' },
+      ],
+      [],
+      30,
+    ),
+    receipts: [],
+    projects: [{ name, folder: `c:/work/${name}` }],
+  });
+  const good = read(true, 'before');
+  const failed = mergeSnapshot(good, read(false, 'after'));
+  expect(failed.chats).toHaveLength(1);
+  expect(failed.projects).toEqual(good.projects);
+  expect(mergeSnapshot(good, read(true, 'after')).projects).toEqual([
+    { name: 'after', folder: 'c:/work/after' },
+  ]);
 });

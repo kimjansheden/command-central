@@ -239,7 +239,8 @@ test('Daybreak is offered for Codex, needs a model that has it, and is sent with
     assert.equal(await daybreak.inputValue(), 'on');
     assert.equal(await submit.isEnabled(), true);
 
-    // Nothing can be changed while the models are read again, and a failed read keeps the choice.
+    // Nothing can be changed while the models are read again. When that fails, the models read before
+    // and the choice made among them still stand.
     const { promise: answered, resolve: answer } = Promise.withResolvers();
     await page.route('**/api/action', async (route) => {
       if (route.request().postDataJSON().action !== 'provider-models')
@@ -247,18 +248,22 @@ test('Daybreak is offered for Codex, needs a model that has it, and is sent with
       await answered;
       await route.abort('failed');
     });
-    const folder = page.getByLabel('Projektmapp', { exact: true });
-    await folder.fill('C:/Synthetic/other-project');
-    await folder.blur();
+    const reopen = async () => {
+      await page.getByRole('button', { name: 'Avbryt', exact: true }).click();
+      await page.getByRole('button', { name: 'Ny chatt', exact: true }).click();
+    };
+    await reopen();
     await page.getByText('Hämtar modeller…', { exact: true }).waitFor();
     assert.equal(await daybreak.isDisabled(), true);
     answer();
-    await page.getByText(/^Modellkatalogen kunde inte hämtas/).waitFor();
+    await page.getByText(/^Modellkatalogen kunde inte hämtas igen/).waitFor();
     assert.equal(await daybreak.isEnabled(), true);
     assert.equal(await daybreak.inputValue(), 'on');
+    assert.equal(await model.inputValue(), 'synthetic-codex');
+    assert.equal(await model.locator('option').count(), 4);
+    assert.equal(await submit.isEnabled(), true);
     await page.unroute('**/api/action');
-    await folder.fill('C:/Synthetic/project');
-    await folder.blur();
+    await reopen();
     await page.getByText(/^Synthetic provider catalog/).waitFor();
     assert.equal(await model.inputValue(), 'synthetic-codex');
     assert.equal(await daybreak.inputValue(), 'on');
@@ -288,6 +293,44 @@ test('Daybreak is offered for Codex, needs a model that has it, and is sent with
     );
     assert.equal(created.model, 'synthetic-codex');
     assert.equal(created.daybreak, true);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('a folder must be a full path, and a refused start says why and keeps the form', async () => {
+  const fixture = await openFixture();
+  try {
+    const page = await fixture.browser.newPage();
+    await page.goto(fixture.url);
+    const open = page.getByRole('button', { name: 'Ny chatt', exact: true });
+    await open.click();
+    const dialog = page.locator('#create-dialog');
+    const folder = dialog.getByLabel('Projektmapp', { exact: true });
+    const prompt = dialog.getByLabel('Första meddelandet', { exact: true });
+    const submit = dialog.getByRole('button', {
+      name: 'Skapa chatt',
+      exact: true,
+    });
+    const creations = () =>
+      fixture.commands.filter(({ action }) => action === 'create-chat');
+    await folder.fill('Synthetic project');
+    await prompt.fill('Synthetic assignment');
+    // The models are read without a folder that the server would refuse.
+    await dialog.getByText(/^Synthetic provider catalog/).waitFor();
+    await submit.click();
+    const wrongFolder = dialog.getByText(/^Ange hela sökvägen/);
+    await wrongFolder.waitFor();
+    assert.equal(creations().length, 0);
+
+    fixture.data.startRefusal = 'Syntetiskt skäl.';
+    await folder.fill('C:/Synthetic/project');
+    assert.equal(await wrongFolder.isVisible(), false);
+    await submit.click();
+    await page.getByText('Syntetiskt skäl.', { exact: true }).waitFor();
+    assert.equal(creations().length, 1);
+    await open.click();
+    assert.equal(await prompt.inputValue(), 'Synthetic assignment');
   } finally {
     await fixture.close();
   }

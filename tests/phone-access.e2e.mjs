@@ -112,8 +112,13 @@ async function installApp(page, phone, scanned) {
 test('a phone pairs, registers its Titan, unlocks and reads chats through signed calls', async () => {
   const fixture = await openFixture({ remote: true });
   try {
+    // As the server lists them: a Codex project by name, another folder by its path.
     const project = path.resolve('synthetic-mobile-project');
-    fixture.data.chats[0].project = project;
+    const elsewhere = path.resolve('synthetic-other-folder');
+    fixture.data.projects = [
+      { name: 'Example project', folder: project, codex: true },
+      { name: elsewhere, folder: elsewhere },
+    ];
     const context = await fixture.browser.newContext({
       viewport: { width: 390, height: 844 },
     });
@@ -176,16 +181,29 @@ test('a phone pairs, registers its Titan, unlocks and reads chats through signed
     );
     await page.getByRole('button', { name: 'Ny chatt', exact: true }).click();
     const create = page.locator('#create-dialog');
+    const folders = create.getByLabel('Befintliga projektmappar');
+    assert.deepEqual(await folders.locator('option').allTextContents(), [
+      'Välj projekt eller skriv sökvägen nedan',
+      'Example project',
+      elsewhere,
+    ]);
+    // Codex starts chats only in its own projects.
     await create.getByLabel('Provider', { exact: true }).selectOption('codex');
-    await create
-      .getByLabel('Modell', { exact: true })
-      .selectOption('synthetic-codex');
-    await create.getByLabel('Daybreak', { exact: true }).selectOption('På');
-    await create.getByLabel('Befintliga projektmappar').selectOption(project);
+    assert.deepEqual(await folders.locator('option').allTextContents(), [
+      'Välj projekt eller skriv sökvägen nedan',
+      'Example project',
+    ]);
+    const model = create.getByLabel('Modell', { exact: true });
+    const daybreak = create.getByLabel('Daybreak', { exact: true });
+    await model.selectOption('synthetic-codex');
+    await daybreak.selectOption('På');
+    await folders.selectOption('Example project');
     assert.equal(
       await create.getByLabel('Projektmapp', { exact: true }).inputValue(),
       project,
     );
+    assert.equal(await model.inputValue(), 'synthetic-codex');
+    assert.equal(await daybreak.inputValue(), 'on');
     await create
       .getByLabel('Första meddelandet')
       .fill('Synthetic phone request');

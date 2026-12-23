@@ -19,6 +19,7 @@ const { readTags, changeTags } = await import('../src/tags.ts');
 const { readFamilyHistory } = await import('../src/familyHistory.ts');
 const { renameChats } = await import('../src/renameChats.ts');
 const { readImageFile } = await import('../src/imageFile.ts');
+const { StartRefused } = await import('../src/startFolders.ts');
 const { manageChats, readLifecycleProgress } =
   await import('../src/chatLifecycle.ts');
 const NATIVE_ACTIONS = new Set([
@@ -338,7 +339,10 @@ export async function openFixture({ remote = false } = {}) {
         ) {
           await changeFamilies(config, request, origin);
         }
-        if (request.action === 'create-chat') return { state: 'created' };
+        if (request.action === 'create-chat') {
+          if (data.startRefusal) throw new StartRefused(data.startRefusal);
+          return { state: 'created' };
+        }
         if (request.action === 'send')
           data.receipts.push({
             requestId: request.requestId,
