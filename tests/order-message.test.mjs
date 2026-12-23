@@ -10,7 +10,6 @@ test('native reminder adapter forwards model and thinking as API fields and neve
   const directory = await mkdtemp(
     path.join(os.tmpdir(), 'orders-native-adapter-'),
   );
-  const caller = '10000000-0000-4000-8000-000000000001';
   try {
     await mkdir(path.join(directory, 'scripts'));
     await writeFile(
@@ -34,7 +33,6 @@ export async function callAppTool(pipe, tool, args, context) { return {pipe, too
               new URL('../scripts/codex-order-message.mjs', import.meta.url),
             ),
             directory,
-            caller,
           ],
           { windowsHide: true, timeout: 10000 },
           (error, stdout) =>
@@ -60,7 +58,7 @@ export async function callAppTool(pipe, tool, args, context) { return {pipe, too
           model: 'example-model',
           thinking: 'ultra',
         },
-        context: { threadId: caller },
+        context: { threadId: target },
         prepared: { thread: target, choice: null, reads: 'read_thread' },
       },
     });

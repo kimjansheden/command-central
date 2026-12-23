@@ -221,7 +221,7 @@ export async function sendOrderReminder(
   receipt: OrderReminder,
 ): Promise<Partial<OrderReminder>> {
   if (owner.source === 'codex') {
-    if (!config.bridgeRoot || !config.codexCallerThreadId)
+    if (!config.bridgeRoot)
       throw new Error('Codex Desktop-transporten är inte konfigurerad.');
     const response = z.object({ ok: z.boolean() }).parse(
       await readJsonProcess(
@@ -231,7 +231,6 @@ export async function sendOrderReminder(
             new URL('../scripts/codex-order-message.mjs', import.meta.url),
           ),
           config.bridgeRoot,
-          config.codexCallerThreadId,
         ],
         JSON.stringify({
           nativeId: owner.nativeId,

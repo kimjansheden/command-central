@@ -2,7 +2,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 // Reuse the installed Desktop transport. Titles and ids travel on stdin, never in shell text.
-const [bridgeRoot, caller] = process.argv.slice(2);
+const [bridgeRoot] = process.argv.slice(2);
 let input = '';
 for await (const chunk of process.stdin) input += chunk;
 try {
@@ -25,9 +25,8 @@ try {
         ? { threadId: nativeId }
         : { threadId: nativeId, archived: operation === 'archive' };
   const connection = pipe ?? bridge.discoverAppPipe();
-  await bridge.callAppTool(connection, tool, args, {
-    threadId: caller,
-  });
+  // The app requires a chat as the context of a call; the chat itself is one.
+  await bridge.callAppTool(connection, tool, args, { threadId: nativeId });
   console.log(JSON.stringify({ ok: true, pipe: connection }));
 } catch {
   console.log(JSON.stringify({ ok: false }));

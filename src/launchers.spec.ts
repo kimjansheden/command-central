@@ -22,7 +22,6 @@ beforeEach(async () => {
     claudeTranscriptRoot: dir,
     relations: [],
     skillsRoot: dir,
-    codexCallerThreadId: '10000000-0000-4000-8000-000000000009',
     geminiCommand: ['synthetic-gemini', '--synthetic-prefix'],
   };
   request = {
@@ -54,7 +53,6 @@ it('uses the native Codex launcher once and retains only metadata', async () => 
   );
   expect(result.state).toBe('created');
   expect(result.chat?.source).toBe('codex');
-  expect(run.mock.calls[0]?.[1]).toContain('--caller-thread-id');
   expect(run.mock.calls[0]?.[1]).toContain('synthetic-model');
   expect(run.mock.calls[0]?.[1]).toContain('high');
   expect((await createProviderChat(config, request, run)).reused).toBe(true);
@@ -90,23 +88,6 @@ it.each([
     expect(result.note).toBe(note);
   },
 );
-
-it('starts a Codex chat without a configured context chat', async () => {
-  const saved = process.env.CODEX_THREAD_ID;
-  delete process.env.CODEX_THREAD_ID;
-  delete config.codexCallerThreadId;
-  run.mockResolvedValue(
-    JSON.stringify({ threadId: '10000000-0000-4000-8000-000000000001' }),
-  );
-  try {
-    expect((await createProviderChat(config, request, run)).state).toBe(
-      'created',
-    );
-    expect(run.mock.calls[0]?.[1]).not.toContain('--caller-thread-id');
-  } finally {
-    if (saved !== undefined) process.env.CODEX_THREAD_ID = saved;
-  }
-});
 
 it('registers a live Claude chat from the session launcher and resumes Gemini through its CLI', async () => {
   run.mockResolvedValue(

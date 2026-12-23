@@ -71,7 +71,6 @@ const CentralConfigSchema = z
     skillsRoot: absolutePath.optional(),
     /** Names the Claude Desktop operator chat; defaults to `~/.command-chain/desktop-operator.json`. */
     desktopOperatorFile: absolutePath.optional(),
-    codexCallerThreadId: z.uuid().optional(),
     orderClassifierCommand: z.array(z.string().min(1)).min(1).optional(),
     geminiCommand: z.array(z.string().min(1)).min(1).optional(),
     geminiHomes: z.array(absolutePath).optional(),

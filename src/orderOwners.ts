@@ -32,10 +32,7 @@ export async function orderInventory(config: CentralConfig) {
     effort: settings.get(chat.nativeId)?.effort ?? null,
     daybreak: settings.get(chat.nativeId)?.daybreak,
     settingsAtMs: Date.now(),
-    canOverride:
-      chat.source === 'codex' &&
-      !!config.bridgeRoot &&
-      !!config.codexCallerThreadId,
+    canOverride: chat.source === 'codex' && !!config.bridgeRoot,
     overrideReason:
       chatProvider(chat.source) === 'claude'
         ? 'Claude kan behålla aktuell modell via bridgen. Native modellbyte är ännu inte verifierat.'

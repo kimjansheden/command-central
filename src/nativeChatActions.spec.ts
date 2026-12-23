@@ -42,7 +42,6 @@ beforeEach(async () => {
     claudeTranscriptRoot: dir,
     relations: [],
     bridgeRoot: dir,
-    codexCallerThreadId: id,
   };
 });
 afterEach(async () => {

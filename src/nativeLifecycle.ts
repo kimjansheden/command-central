@@ -63,9 +63,7 @@ async function manageCodex(
   chat: Chat,
   operation: LifecycleOperation,
 ): Promise<NativeLifecycleStatus> {
-  const caller = config.codexCallerThreadId ?? process.env.CODEX_THREAD_ID;
-  if (!config.bridgeRoot || !caller)
-    throw new Error('Codex Desktop bridge unavailable');
+  if (!config.bridgeRoot) throw new Error('Codex Desktop bridge unavailable');
   const result = await readJsonProcess(
     [
       process.execPath,
@@ -73,7 +71,6 @@ async function manageCodex(
         new URL('../scripts/codex-chat-action.mjs', import.meta.url),
       ),
       config.bridgeRoot,
-      caller,
     ],
     JSON.stringify({
       nativeId: chat.nativeId,

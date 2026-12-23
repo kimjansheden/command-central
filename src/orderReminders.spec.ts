@@ -82,7 +82,6 @@ function fixture(): CentralConfig {
     claudeTranscriptRoot: dataDir,
     relations: [],
     bridgeRoot: dataDir,
-    codexCallerThreadId: randomUUID(),
   };
 }
 function order() {

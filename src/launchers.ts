@@ -158,14 +158,11 @@ function codexCommand(
   promptFile: string,
 ): string[] {
   if (!config.skillsRoot) throw new Error('Configure skillsRoot');
-  const caller = config.codexCallerThreadId ?? process.env.CODEX_THREAD_ID;
   const args = [
     path.join(
       config.skillsRoot,
       'codex-desktop-session-launcher/scripts/launch-session.mjs',
     ),
-    // Without one, the launcher borrows the context of the most recent Desktop chat.
-    ...(caller ? ['--caller-thread-id', caller] : []),
     '--folder',
     request.folder,
     '--from',
