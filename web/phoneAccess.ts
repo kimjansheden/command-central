@@ -22,6 +22,15 @@ import {
 
 /** The phone's entrance refused: the phone is not paired or not unlocked. */
 export class PhoneLocked extends Error {}
+/** What a refused action is told as; it is read when the phone has been unlocked again. */
+export const PHONE_WAS_LOCKED = 'Telefonen var låst.';
+
+/** Only the phone's entrance answers these, before it does anything: not paired, or not unlocked by a Titan. */
+export const phoneRefused = ({ status }: ApiResponse) =>
+  status === 401 || status === 423;
+
+/** Opens the access dialog, once it is wired; for a refusal outside the page's own reads and actions. */
+export let showPhoneAccess: () => void = () => undefined;
 
 type Status = {
   fingerprint: string;
@@ -319,29 +328,32 @@ export function wirePhoneAccess(onReady: () => void): {
     }
   };
 
+  function show(): void {
+    if (!dialog.open) {
+      step = undefined;
+      dialog.showModal();
+    }
+    if (!nativeBridge()) {
+      title.textContent = 'Använd Command Central-appen';
+      hint.textContent =
+        'Telefonen styr Command Central bara genom appen, som har telefonens egen nyckel. Öppna appen och skanna QR-koden där.';
+      showOnly();
+      return;
+    }
+    void readStatus()
+      .then((current) => {
+        // Every refresh of a locked page comes here; a step already shown keeps its code and message.
+        if (!occupied() && stepFor(current) !== step) present(current);
+      })
+      .catch(() => {
+        if (!step)
+          status.textContent = 'Datorn svarar inte. Försök igen om en stund.';
+      });
+  }
+  showPhoneAccess = show;
+
   return {
-    show() {
-      if (!dialog.open) {
-        step = undefined;
-        dialog.showModal();
-      }
-      if (!nativeBridge()) {
-        title.textContent = 'Använd Command Central-appen';
-        hint.textContent =
-          'Telefonen styr Command Central bara genom appen, som har telefonens egen nyckel. Öppna appen och skanna QR-koden där.';
-        showOnly();
-        return;
-      }
-      void readStatus()
-        .then((current) => {
-          // Every refresh of a locked page comes here; a step already shown keeps its code and message.
-          if (!occupied() && stepFor(current) !== step) present(current);
-        })
-        .catch(() => {
-          if (!step)
-            status.textContent = 'Datorn svarar inte. Försök igen om en stund.';
-        });
-    },
+    show,
     close() {
       if (!occupied()) dialog.close();
     },

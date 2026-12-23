@@ -605,9 +605,9 @@
         ><textarea
           id="message"
           rows="7"
-          maxlength="20000"
           placeholder="Skriv ditt meddelande…"
         ></textarea>
+        <p id="message-limit" class="notice" role="status" hidden></p>
         <button id="send" class="primary" type="button" disabled>
           Skicka meddelande
         </button>
@@ -668,7 +668,6 @@
       ><textarea
         id="reader-reply"
         rows="4"
-        maxlength="20000"
         placeholder="Skriv ditt svar…"
       ></textarea>
       <input id="reader-files" type="file" multiple hidden />

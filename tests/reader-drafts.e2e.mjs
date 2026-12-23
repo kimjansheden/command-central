@@ -227,3 +227,57 @@ test('a reply whose answer was lost is taken as sent when its receipt is read', 
     await fixture.close();
   }
 });
+
+test('a locked phone is told that its upload sent nothing, and is asked to unlock', async () => {
+  const fixture = await openFixture();
+  try {
+    const chat = await openPage(fixture);
+    await chat.page.route('**/api/attachments', (route) =>
+      route.fulfill({ status: 423, json: { error: 'Synthetic lock' } }),
+    );
+    await chat.open('Synthetic first task');
+    await chat.attach();
+    await chat.send.click();
+    await chat.says(chat.receipt, 'Telefonen var låst. Inget skickades.');
+    await chat.page.locator('#pair-dialog[open]').waitFor();
+    assert.equal(await chat.files.isVisible(), true);
+    assert.equal(sends(fixture).length, 0);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('a reply and a message over the limit stay whole, say so and wait', async () => {
+  const fixture = await openFixture();
+  const long = 'x'.repeat(20_001);
+  const tooLong = 'Meddelandet har 20 001 tecken. Korta det till högst 20 000.';
+  try {
+    const chat = await openPage(fixture);
+    const { page } = chat;
+    await page
+      .getByRole('checkbox', {
+        name: 'Markera Synthetic first task',
+        exact: true,
+      })
+      .check();
+    const panel = {
+      field: page.locator('#message'),
+      line: page.locator('#message-limit'),
+      send: page.locator('#send'),
+    };
+    const check = async ({ field, line, send }) => {
+      await field.fill(long);
+      await line.getByText(tooLong, { exact: true }).waitFor();
+      assert.equal((await field.inputValue()).length, long.length);
+      assert.equal(await send.isDisabled(), true);
+      await field.fill('Synthetic message that fits');
+      await line.getByText(tooLong).waitFor({ state: 'hidden' });
+      assert.equal(await send.isDisabled(), false);
+    };
+    await check(panel);
+    await chat.open('Synthetic first task');
+    await check({ field: chat.reply, line: chat.receipt, send: chat.send });
+  } finally {
+    await fixture.close();
+  }
+});

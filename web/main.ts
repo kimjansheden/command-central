@@ -28,11 +28,16 @@ import { wireChatOpening } from './openChat';
 import { wireChatCopying } from './copyChat';
 import { wireBulkRename } from './bulkRename';
 import { renderBulkActions, wireBulkLifecycle } from './bulkLifecycle';
-import { PhoneLocked, wirePhoneAccess } from './phoneAccess';
+import {
+  PHONE_WAS_LOCKED,
+  PhoneLocked,
+  phoneRefused,
+  wirePhoneAccess,
+} from './phoneAccess';
 import { wireDeviceAccess } from './deviceAccess';
 import { wireAppUpdate } from './appUpdate';
 import { wireBackButton } from './backButton';
-import { api, nativeBridge, type ApiResponse } from './transport';
+import { api, nativeBridge } from './transport';
 
 const view: BrowserView = {
   ...structuredClone(initialView),
@@ -59,10 +64,6 @@ const SELECTION_NOT_SAVED =
 function takeBack(notice: string): void {
   if (view.notice === notice) view.notice = '';
 }
-
-/** Only the phone's entrance answers these, before it does anything: not paired, or not unlocked by a Titan. */
-const phoneRefused = ({ status }: ApiResponse) =>
-  status === 401 || status === 423;
 
 /** Reads the shared server state; polling never invokes a message action. */
 async function loadSnapshot(): Promise<void> {
@@ -178,7 +179,7 @@ async function perform(
     });
     if (phoneRefused(response)) {
       result.answered = true;
-      view.notice = `Telefonen var låst. ${notDone(request.action)}`;
+      view.notice = `${PHONE_WAS_LOCKED} ${notDone(request.action)}`;
       phone.show();
       return result;
     }

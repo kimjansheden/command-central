@@ -13,6 +13,8 @@ import { control, text } from './dom';
 import { renderOpenButton } from './openChat';
 import { api } from './transport';
 import { deliveryLabel } from './delivery';
+import { messageTooLong } from './messageLimit';
+import { PHONE_WAS_LOCKED, PhoneLocked, showPhoneAccess } from './phoneAccess';
 import { renderMarkdown } from './markdown';
 import { icon, toolIconName } from './toolIcons';
 import { wireSkillPicker } from './skillPicker';
@@ -512,6 +514,7 @@ function renderReply(view: BrowserView, chat: Chat | undefined): void {
     `${reader.opened}|${reader.running}|${result?.status ?? ''}`,
     () => renderReader(view),
   );
+  const tooLong = messageTooLong(reply.value);
   // An upload is the start of a send, and only one request runs at a time, whichever chat it is for.
   const busy =
     view.busy || [...drafts.values()].some((other) => other.uploading);
@@ -520,6 +523,7 @@ function renderReply(view: BrowserView, chat: Chat | undefined): void {
     !chat ||
     !!chat.replyUnavailableReason ||
     !!readerSettingsIssue() ||
+    !!tooLong ||
     (!reply.value.trim() && chosenFiles().length === 0);
   control<HTMLButtonElement>('#reader-attach').disabled =
     busy || !chat || !!chat.replyUnavailableReason;
@@ -536,6 +540,7 @@ function renderReply(view: BrowserView, chat: Chat | undefined): void {
   setText(
     control('#reader-receipt'),
     draft.failure ||
+      tooLong ||
       (lastResult
         ? `Leveranskvitto: ${deliveryLabel(lastResult)}`
         : draft.replyId
@@ -755,8 +760,10 @@ export function wireReader(
         draft.uploading = `Laddar upp fil ${done + 1} av ${total}…`;
         renderReader(view);
       });
-    } catch {
-      draft.failure = 'Filerna kunde inte laddas upp. Inget skickades.';
+    } catch (error) {
+      const locked = error instanceof PhoneLocked;
+      draft.failure = `${locked ? PHONE_WAS_LOCKED : 'Filerna kunde inte laddas upp.'} Inget skickades.`;
+      if (locked) showPhoneAccess();
       return;
     } finally {
       draft.uploading = '';

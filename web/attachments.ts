@@ -1,4 +1,5 @@
 import { control, text } from './dom';
+import { PhoneLocked, phoneRefused } from './phoneAccess';
 import { postJson } from './transport';
 
 /**
@@ -106,6 +107,7 @@ export async function uploadFiles(
       type: file.type,
       data: await base64(file),
     });
+    if (phoneRefused(response)) throw new PhoneLocked();
     if (!response.ok) throw new Error(`Upload failed: ${file.name}`);
     const { id } = (await response.json()) as { id: string };
     ids.push(id);

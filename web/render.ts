@@ -7,6 +7,7 @@ import { renderWorkspaceLayout } from './workspaceLayout';
 import { chatTagCell, renderTagManager } from './tags';
 import { chatHistoryCell } from './familyHistory';
 import { deliveryLabel } from './delivery';
+import { messageTooLong } from './messageLimit';
 import { renderStatusFilter, STATUS_LABELS, statusKey } from './statusFilter';
 import type { TagQuery } from '../shared/tagQuery';
 import { filteredChats } from './chatFilter';
@@ -469,9 +470,17 @@ function renderRecipients(view: BrowserView): void {
   if (view.selected.length > 6)
     names.push(text('li', `+ ${view.selected.length - 6} till`));
   control('#recipients').replaceChildren(...names);
+  const tooLong = messageTooLong(view.message);
+  const limit = control('#message-limit');
+  limit.textContent = tooLong;
+  limit.hidden = !tooLong;
   const send = control<HTMLButtonElement>('#send');
   send.disabled =
-    view.busy || !view.message.trim() || !view.selected.length || excess > 0;
+    view.busy ||
+    !view.message.trim() ||
+    !!tooLong ||
+    !view.selected.length ||
+    excess > 0;
   send.textContent = view.busy
     ? 'Begäran pågår…'
     : view.selected.length
