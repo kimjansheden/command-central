@@ -46,6 +46,15 @@ if (-not $ConfigFile -or -not (Test-Path -LiteralPath $ConfigFile)) { throw 'Ang
 $publicUrl = (Get-Content -Raw -LiteralPath $ConfigFile | ConvertFrom-Json).remote.publicUrl
 if ($publicUrl -notmatch '^https://[a-z0-9.-]+(/[a-z0-9._-]+)*/$') { throw 'Konfigurationen saknar en giltig remote.publicUrl.' }
 
+# A phone is offered only a higher version than its own, so one that is already published would reach none.
+$version = (Get-Content -Raw -LiteralPath (Join-Path $mobileRoot 'package.json') | ConvertFrom-Json).version
+$parts = $version.Split('.') | ForEach-Object { [int]$_ }
+$versionCode = $parts[0] * 1000000 + $parts[1] * 1000 + $parts[2]
+$latest = Join-Path $mobileRoot 'release\latest.json'
+if ((Test-Path -LiteralPath $latest) -and $versionCode -le (Get-Content -Raw -LiteralPath $latest | ConvertFrom-Json).versionCode) {
+  throw "Version $version är redan utlagd. Höj versionen i mobile/package.json."
+}
+
 New-Item -ItemType Directory -Path $SigningDirectory -Force | Out-Null
 $keyFile = Join-Path $SigningDirectory 'command-central.jks'
 $passwordFile = Join-Path $SigningDirectory 'password.dpapi'
@@ -80,7 +89,6 @@ try {
     & .\android\gradlew.bat -p android testReleaseUnitTest assembleRelease lintRelease --console=plain
     if ($LASTEXITCODE -ne 0) { throw 'Androidbygget, testerna eller lintkontrollen misslyckades.' }
 
-    $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
     New-Item -ItemType Directory -Path release -Force | Out-Null
     $output = Join-Path $mobileRoot "release\CommandCentral-$version.apk"
     Copy-Item -LiteralPath android\app\build\outputs\apk\release\app-release.apk -Destination $output -Force
@@ -94,15 +102,13 @@ try {
     $origin = 'android:apk-key-hash:' + ([Convert]::ToBase64String($digest).TrimEnd('=').Replace('+', '-').Replace('/', '_'))
     # Publishes this build to paired phones: the server offers what latest.json names.
     $apkSha256 = (Get-FileHash -LiteralPath $output -Algorithm SHA256).Hash.ToLowerInvariant()
-    $parts = $version.Split('.') | ForEach-Object { [int]$_ }
     $release = [ordered]@{
-      versionCode = $parts[0] * 1000000 + $parts[1] * 1000 + $parts[2]
+      versionCode = $versionCode
       versionName = $version
       file = Split-Path $output -Leaf
       sha256 = $apkSha256
       sizeBytes = (Get-Item -LiteralPath $output).Length
     }
-    $latest = Join-Path $mobileRoot 'release\latest.json'
     [IO.File]::WriteAllText("$latest.tmp", ($release | ConvertTo-Json), (New-Object Text.UTF8Encoding $false))
     Move-Item -LiteralPath "$latest.tmp" -Destination $latest -Force
     [pscustomobject]@{

@@ -177,6 +177,10 @@ test('a phone pairs, registers its Titan, unlocks and reads chats through signed
     await page.getByRole('button', { name: 'Ny chatt', exact: true }).click();
     const create = page.locator('#create-dialog');
     await create.getByLabel('Provider', { exact: true }).selectOption('codex');
+    await create
+      .getByLabel('Modell', { exact: true })
+      .selectOption('synthetic-codex');
+    await create.getByLabel('Daybreak', { exact: true }).selectOption('På');
     await create.getByLabel('Befintliga projektmappar').selectOption(project);
     assert.equal(
       await create.getByLabel('Projektmapp', { exact: true }).inputValue(),
@@ -201,6 +205,7 @@ test('a phone pairs, registers its Titan, unlocks and reads chats through signed
     );
     assert.equal(creations.length, 1);
     assert.equal(creations[0].provider, 'codex');
+    assert.equal(creations[0].daybreak, true);
     assert.equal(creations[0].folder, project);
     assert.equal(creations[0].prompt, 'Synthetic phone request');
     assert.equal(
