@@ -8,6 +8,7 @@ import {
   refreshCentralReceipts,
   openCentralLink,
 } from './transport';
+import { DELIVERY_TIMEOUT_MS } from './daybreak';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -84,6 +85,23 @@ it('resolves the immutable recipient role and uses the existing sender contract 
       'Literal $(text) `text`',
     ]),
   );
+});
+
+it('gives the bridge longer than other commands to deliver a message', async () => {
+  const run = vi
+    .fn()
+    .mockResolvedValueOnce(JSON.stringify({ role: 'Assistant' }))
+    .mockResolvedValueOnce(JSON.stringify({ status: 'sent' }));
+  await deliverCentralMessage(
+    config,
+    'synthetic-thread',
+    'Hello',
+    undefined,
+    run,
+  );
+  const [lookup, delivery] = run.mock.calls as [string[], number?][];
+  expect(lookup?.[1]).toBeUndefined();
+  expect(delivery?.[1]).toBe(DELIVERY_TIMEOUT_MS);
 });
 
 it("adds the turn's own options to the bridge call, and none by default", async () => {

@@ -29,3 +29,10 @@ export function daybreakNote(
 ): string | undefined {
   return outcome && NOTES[outcome];
 }
+
+/**
+ * How long delivering one message to a chat may take. Codex's app reads a chat with a Daybreak choice
+ * again before the message, which takes long for a large chat, and a delivery that is stopped too
+ * early leaves it unknown whether the message was sent.
+ */
+export const DELIVERY_TIMEOUT_MS = 120_000;

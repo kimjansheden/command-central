@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
 import type { CentralConfig } from './config';
-import { DaybreakOutcome, daybreakNote } from './daybreak';
+import { DELIVERY_TIMEOUT_MS, DaybreakOutcome, daybreakNote } from './daybreak';
 import type { CentralReceipt } from './storage';
 
 const exec = promisify(execFile);
@@ -141,7 +141,7 @@ export async function deliverCentralMessage(
         ]),
       ),
     );
-  const stdout = await run([
+  const command = [
     process.execPath,
     path.join(config.bridgeRoot, 'scripts', 'mailbox_send.mjs'),
     'send',
@@ -161,7 +161,8 @@ export async function deliverCentralMessage(
     '--wait-timeout',
     '2',
     '--json',
-  ]);
+  ];
+  const stdout = await run(command, DELIVERY_TIMEOUT_MS);
   return deliveryOutcome(DeliverySchema.parse(JSON.parse(stdout)));
 }
 

@@ -28,6 +28,7 @@ export function readJsonProcess(
   select: (value: unknown) => unknown,
   closeInput = false,
   cwd = os.tmpdir(),
+  timeoutMs = 30000,
 ): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const child = spawn(command[0]!, command.slice(1), {
@@ -50,7 +51,7 @@ export function readJsonProcess(
     };
     const timer = setTimeout(
       () => finish(new Error('Metadata subprocess timeout')),
-      30000,
+      timeoutMs,
     );
     child.once('error', (error) => finish(error));
     child.once('exit', () =>

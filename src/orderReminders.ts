@@ -16,6 +16,7 @@ import type { CentralConfig } from './config';
 import { orderRows, putReminder, reminderRow, withOrders } from './orderStore';
 import { orderInventory } from './orderOwners';
 import { readProviderCatalog } from './providerCatalog';
+import { DELIVERY_TIMEOUT_MS } from './daybreak';
 import { auditCentralMessage, deliverCentralMessage } from './transport';
 import { centralSources, claudeMailboxTarget } from './sources';
 import { readJsonProcess } from './jsonProcess';
@@ -241,6 +242,8 @@ export async function sendOrderReminder(
         }),
         (value) => value,
         true,
+        undefined,
+        DELIVERY_TIMEOUT_MS,
       ),
     );
     return { status: response.ok ? 'queued' : 'indeterminate' };
