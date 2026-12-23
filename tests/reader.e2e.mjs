@@ -261,7 +261,7 @@ test('the reading view renders Markdown safely and sends attached files', async 
     fixture.data.conversations[first].push({
       id: 'synthetic-markdown',
       kind: 'assistant',
-      text: '**Synthetic bold** and `code`\n\n- item\n\n<img src=x onerror="window.injected=1">\n\n| Principle | State of the synthetic work | Note |\n| --- | --- | --- |\n| Count the work | Done from the synthetic log, with a long enough text to need room | A synthetic remark that also needs room |\n| Measure it | Done | None |',
+      text: '**Synthetic bold** and `code`\n\n- item\n\n<img src=x onerror="window.injected=1">\n\n| Principle | State of the synthetic work | Note |\n| --- | :-: | --: |\n| Count the work | Done from the synthetic log, with a long enough text to need room | A synthetic remark that also needs room |\n| Measure it | Done | None |',
       atMs: 3000,
     });
     const page = await fixture.browser.newPage({
@@ -296,6 +296,16 @@ test('the reading view renders Markdown safely and sends attached files', async 
 
     // A table keeps its columns there and scrolls sideways inside the message.
     const scroll = reader.locator('.reader-table');
+    assert.deepEqual(
+      await scroll
+        .locator('tbody tr')
+        .first()
+        .locator('td')
+        .evaluateAll((cells) =>
+          cells.map((cell) => getComputedStyle(cell).textAlign),
+        ),
+      ['left', 'center', 'right'],
+    );
     const header = scroll.locator('th').first();
     const before = await header.evaluate(
       (cell) => cell.getBoundingClientRect().width,

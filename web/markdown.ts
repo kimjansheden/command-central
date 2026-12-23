@@ -31,6 +31,15 @@ markdown.core.ruler.push('link_targets', ({ tokens }) => {
   }
 });
 
+// The page's policy refuses inline styles, so a table column's alignment becomes a class.
+markdown.core.ruler.push('column_alignment', ({ tokens }) => {
+  for (const token of tokens) {
+    const [, side] =
+      /^text-align:(\w+)$/.exec(String(token.attrGet('style'))) ?? [];
+    if (side) token.attrs = [['class', `align-${side}`]];
+  }
+});
+
 // An image names a file on the computer or the web, neither of which the page may load
 // directly; the reading view draws local pictures itself, so the Markdown keeps its alt text.
 markdown.renderer.rules.image = (tokens, index) =>

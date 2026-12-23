@@ -1233,6 +1233,12 @@ dialog.reader[open] {
   max-width: 24em;
   overflow-wrap: break-word;
 }
+.reader-text .align-center {
+  text-align: center;
+}
+.reader-text .align-right {
+  text-align: right;
+}
 .reader-text th {
   position: relative;
   padding-right: 16px;
