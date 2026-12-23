@@ -376,7 +376,9 @@ export async function openFixture({ remote = false } = {}) {
   );
   let browser;
   try {
-    browser = await chromium.launch({ channel: 'msedge', headless: true });
+    // Not Edge: on Windows each headless Edge page leaves six GDI handles in Explorer,
+    // which stops itself above 9,500.
+    browser = await chromium.launch({ headless: true });
   } catch (error) {
     await closeFixture(temporary, running, browser);
     throw error;
