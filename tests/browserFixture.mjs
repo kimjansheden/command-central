@@ -376,8 +376,8 @@ export async function openFixture({ remote = false } = {}) {
   );
   let browser;
   try {
-    // Not Edge: on Windows each headless Edge page leaves six GDI handles in Explorer,
-    // which stops itself above 9,500.
+    // Not Edge: on Windows a headless Edge page can leave a hidden window with six GDI
+    // handles in Explorer, which stops itself above 9,500 handles.
     browser = await chromium.launch({ headless: true });
   } catch (error) {
     await closeFixture(temporary, running, browser);
