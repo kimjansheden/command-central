@@ -901,62 +901,63 @@
     <dialog id="create-dialog">
       <form id="create-form">
         <h2>Ny chatt</h2>
-        <label for="new-provider">Provider</label>
-        <select id="new-provider">
-          <option value="claude">Claude Code</option>
-          <option value="codex">Codex Desktop</option>
-          <option value="gemini">Gemini CLI</option>
-        </select>
-        <label for="new-title">Chattnamn (valfritt)</label
-        ><input
-          id="new-title"
-          maxlength="120"
-          placeholder="Låt providern välja namn"
-        />
-        <label for="new-folder">Projektmapp</label>
-        <select
-          id="phone-project"
-          aria-label="Befintliga projektmappar"
-        ></select>
-        <input
-          id="new-folder"
-          required
-          placeholder="Absolut sökväg till projektet"
-        />
-        <button id="browse-folder" type="button">Välj projektmapp…</button>
-        <p id="folder-status" class="hint" role="status" hidden></p>
-        <label for="new-model">Modell</label>
-        <select id="new-model" aria-describedby="model-choice-status">
-          <option value="">Providerns standard</option>
-        </select>
-        <label for="new-effort">Thinking effort</label>
-        <select id="new-effort" aria-describedby="model-choice-status" disabled>
-          <option value="">Providerns standard</option>
-        </select>
-        <label for="new-daybreak" hidden>Daybreak</label>
-        <select
-          id="new-daybreak"
-          aria-describedby="model-choice-status"
-          hidden
-        ></select>
-        <p id="model-choice-status" class="hint" role="status" hidden></p>
-        <p id="model-status" class="hint" role="status"></p>
-        <label for="new-family">Familj (valfri)</label
-        ><select id="new-family">
-          <option value="">Välj familj</option>
-        </select>
-        <label for="new-prompt">Första meddelandet</label
-        ><textarea
-          id="new-prompt"
-          required
-          rows="5"
-          maxlength="20000"
-        ></textarea>
-        <p class="hint">
-          Codex öppnas i sin Desktop-app. Claude arbetar i Claude Code och
-          Gemini körs via CLI; de läses och besvaras här. Skapa chatt skickar
-          det första meddelandet till vald provider.
-        </p>
+        <div class="create-fields">
+          <label for="new-provider">Provider</label>
+          <select id="new-provider">
+            <option value="claude">Claude Code</option>
+            <option value="codex">Codex Desktop</option>
+            <option value="gemini">Gemini CLI</option>
+          </select>
+          <label for="new-title">Chattnamn (valfritt)</label
+          ><input
+            id="new-title"
+            maxlength="120"
+            placeholder="Låt providern välja namn"
+          />
+          <label for="new-folder">Projektmapp</label>
+          <select
+            id="phone-project"
+            aria-label="Befintliga projektmappar"
+          ></select>
+          <input
+            id="new-folder"
+            required
+            placeholder="Absolut sökväg till projektet"
+          />
+          <button id="browse-folder" type="button">Välj projektmapp…</button>
+          <label for="new-model">Modell</label>
+          <select id="new-model" aria-describedby="model-choice-status">
+            <option value="">Providerns standard</option>
+          </select>
+          <label for="new-effort">Thinking effort</label>
+          <select
+            id="new-effort"
+            aria-describedby="model-choice-status"
+            disabled
+          >
+            <option value="">Providerns standard</option>
+          </select>
+          <label for="new-daybreak" hidden>Daybreak</label>
+          <select
+            id="new-daybreak"
+            aria-describedby="model-choice-status"
+            hidden
+          ></select>
+          <p id="model-choice-status" class="hint" role="status" hidden></p>
+          <p id="model-status" class="hint" role="status"></p>
+          <label for="new-family">Familj (valfri)</label
+          ><select id="new-family">
+            <option value="">Välj familj</option>
+          </select>
+          <label for="new-prompt">Första meddelandet</label
+          ><textarea id="new-prompt" required rows="5"></textarea>
+          <p class="hint">
+            Codex öppnas i sin Desktop-app. Claude arbetar i Claude Code och
+            Gemini körs via CLI; de läses och besvaras här. Skapa chatt skickar
+            det första meddelandet till vald provider.
+          </p>
+        </div>
+        <p id="create-status" class="notice" role="alert" hidden></p>
         <div class="button-pair">
           <button type="button" id="cancel-create">Avbryt</button
           ><button id="submit-create" class="primary" type="submit">

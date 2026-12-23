@@ -3,6 +3,7 @@ import type { Request } from '../types';
 import type { BrowserView } from './render';
 import { control } from './dom';
 import { isFullPath } from '../shared/fullPath';
+import { messageTooLong } from './messageLimit';
 import { requestedChoice, wireProviderModels } from './providerModels';
 
 /** Fills a field as typing in it would, so that what follows the field hears of it. */
@@ -12,11 +13,17 @@ function fillIn(field: HTMLInputElement, value: string): void {
     field.dispatchEvent(new Event(type, { bubbles: true }));
 }
 
+/** Says beside the form's buttons what is wrong; empty text takes it back. */
+function showProblem(problem: string): void {
+  const status = control('#create-status');
+  status.textContent = problem;
+  status.hidden = !problem;
+}
+
 /** Opens Electron's native Explorer directory dialog only after a user gesture; cancellation keeps the path. */
 function wireFolderPicker(): void {
   const button = control<HTMLButtonElement>('#browse-folder');
   const input = control<HTMLInputElement>('#new-folder');
-  const status = control('#folder-status');
   button.disabled = !window.commandCentral;
   input.readOnly = !!window.commandCentral;
   if (!window.commandCentral)
@@ -26,10 +33,8 @@ function wireFolderPicker(): void {
     try {
       const selected = await window.commandCentral?.chooseFolder();
       if (selected) fillIn(input, selected);
-      status.hidden = true;
     } catch {
-      status.textContent = 'Mappväljaren kunde inte öppnas.';
-      status.hidden = false;
+      showProblem('Mappväljaren kunde inte öppnas.');
     }
   };
   button.onclick = () => {
@@ -49,6 +54,8 @@ function wirePhoneProjects(view: BrowserView): () => void {
   const provider = control<HTMLSelectElement>('#new-provider');
   const projects = control<HTMLSelectElement>('#phone-project');
   const folder = control<HTMLInputElement>('#new-folder');
+  /** The folder that the list's project filter filled in; one the user chose or typed is not. */
+  let fromFilter = '';
   const showChosen = () => {
     projects.value = folder.value;
     // A typed folder is not in the list.
@@ -68,37 +75,71 @@ function wirePhoneProjects(view: BrowserView): () => void {
     fillIn(folder, projects.value);
     if (!projects.value) folder.focus();
   };
-  folder.addEventListener('input', showChosen);
+  folder.addEventListener('input', () => {
+    fromFilter = '';
+    showChosen();
+  });
   provider.addEventListener('change', list);
   return () => {
     // The project the chat list is filtered on is the likely choice.
-    folder.value ||=
-      view.snapshot?.projects?.find((project) =>
-        [project.name, project.folder].includes(view.project),
-      )?.folder ?? '';
+    if (folder.value === fromFilter)
+      folder.value = fromFilter =
+        view.snapshot?.projects?.find((project) =>
+          [project.name, project.folder].includes(view.project),
+        )?.folder ?? '';
     list();
   };
 }
 
+/** The fields a start needs, in form order, each with what is wrong with its text. */
+const CHECKED_FIELDS: readonly [string, (text: string) => string][] = [
+  [
+    '#new-folder',
+    (text) =>
+      isFullPath(text)
+        ? ''
+        : 'Ange hela sökvägen till projektmappen, till exempel C:\\Projekt\\app.',
+  ],
+  [
+    '#new-prompt',
+    (text) =>
+      text.trim() ? messageTooLong(text) : 'Skriv det första meddelandet.',
+  ],
+];
+
+/** Whether the server answered an action, and the state it gave a new chat. */
+export type ActionResult = { answered: boolean; state?: string };
+
+type Creation = Extract<Request, { action: 'create-chat' }>;
+
+/** Two submissions of an unchanged form differ only in their id. */
+const sameContent = (one: Creation, other: Creation) =>
+  JSON.stringify({ ...one, requestId: '' }) ===
+  JSON.stringify({ ...other, requestId: '' });
+
 /** Starts a provider chat only after an explicit form submission; opening or changing providers sends nothing. */
 export function wireChatCreation(
   view: BrowserView,
-  act: (request: Request) => Promise<void>,
+  perform: (request: Request) => Promise<ActionResult>,
 ): void {
   const dialog = control<HTMLDialogElement>('#create-dialog');
   const loadModels = wireProviderModels();
   wireFolderPicker();
   const listProjects = wirePhoneProjects(view);
-  const folder = control<HTMLInputElement>('#new-folder');
-  const folderStatus = control('#folder-status');
-  const clearFolderStatus = () => {
-    folderStatus.hidden = true;
-  };
-  folder.addEventListener('input', clearFolderStatus);
+  const family = control<HTMLSelectElement>('#new-family');
+  const title = control<HTMLInputElement>('#new-title');
+  const prompt = control<HTMLTextAreaElement>('#new-prompt');
+  /** The last start, while it is not known what became of it. */
+  let unanswered: Creation | undefined;
+  for (const [selector] of CHECKED_FIELDS)
+    control(selector).addEventListener('input', () => showProblem(''));
   control<HTMLButtonElement>('#new-chat').onclick = () => {
-    clearFolderStatus();
+    showProblem('');
     if (document.body.classList.contains('remote')) listProjects();
-    control<HTMLSelectElement>('#new-family').value = view.groupId;
+    // A start that got no answer keeps its family, so that trying again is the same start.
+    if (unanswered?.prompt !== prompt.value.trim()) family.value = view.groupId;
+    // A view such as Utan familj is no family to choose.
+    if (family.selectedIndex < 0) family.value = '';
     dialog.showModal();
     void loadModels();
   };
@@ -108,15 +149,16 @@ export function wireChatCreation(
     if (view.busy) return;
     const read = (selector: string) =>
       control<HTMLInputElement>(selector).value.trim();
-    if (!isFullPath(folder.value)) {
-      folderStatus.textContent =
-        'Ange hela sökvägen till projektmappen, till exempel C:\\Projekt\\app.';
-      folderStatus.hidden = false;
-      folder.focus();
+    for (const [selector, problemWith] of CHECKED_FIELDS) {
+      const field = control<HTMLInputElement | HTMLTextAreaElement>(selector);
+      const problem = problemWith(field.value);
+      if (!problem) continue;
+      showProblem(problem);
+      field.focus();
       return;
     }
     const familyId = read('#new-family');
-    const request: Extract<Request, { action: 'create-chat' }> = {
+    const request: Creation = {
       action: 'create-chat',
       requestId: crypto.randomUUID(),
       provider: read('#new-provider') as 'claude' | 'codex' | 'gemini',
@@ -130,7 +172,15 @@ export function wireChatCreation(
         daybreak: read('#new-daybreak'),
       }),
     };
+    // The server answers a repeated id with what became of that start, instead of starting another.
+    if (unanswered && sameContent(unanswered, request))
+      request.requestId = unanswered.requestId;
     dialog.close();
-    void act(request);
+    void perform(request).then(({ answered, state }) => {
+      unanswered = answered ? undefined : request;
+      if (state !== 'created') return;
+      if (title.value.trim() === (request.title ?? '')) title.value = '';
+      if (prompt.value.trim() === request.prompt) prompt.value = '';
+    });
   };
 }

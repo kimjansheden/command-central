@@ -466,3 +466,323 @@ test('the CHANGED_BY column shows user commands and a before/after family histor
     await fixture.close();
   }
 });
+
+/** Opens the page at a phone's size, or as the phone's entrance answers when `remote` is set. */
+async function openAtPhoneSize(fixture, { remote = false } = {}) {
+  const page = await fixture.browser.newPage({
+    viewport: { width: 393, height: 851 },
+  });
+  page.setDefaultTimeout(15000);
+  if (remote)
+    await page.route('**/api/health', async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({
+        response,
+        json: { ...(await response.json()), remote: true },
+      });
+    });
+  await page.goto(fixture.url);
+  await page.getByText('Synthetic first task').first().waitFor();
+  const dialog = page.locator('#create-dialog');
+  return {
+    page,
+    notice: page.locator('#notice'),
+    open: () =>
+      page.getByRole('button', { name: 'Ny chatt', exact: true }).click(),
+    folder: dialog.getByLabel('Projektmapp', { exact: true }),
+    family: dialog.getByLabel('Familj (valfri)', { exact: true }),
+    title: dialog.getByLabel('Chattnamn (valfritt)', { exact: true }),
+    prompt: dialog.getByLabel('Första meddelandet', { exact: true }),
+    submit: dialog.getByRole('button', { name: 'Skapa chatt', exact: true }),
+    cancel: dialog.getByRole('button', { name: 'Avbryt', exact: true }),
+    problem: dialog.locator('#create-status'),
+  };
+}
+
+const created = (fixture) =>
+  fixture.commands.filter(({ action }) => action === 'create-chat');
+
+/** Answers the page's requests for one action with `answer(route)`; undo it with `page.unroute`. */
+const answerAction = (page, action, answer) =>
+  page.route('**/api/action', (route) =>
+    route.request().postDataJSON().action === action
+      ? answer(route)
+      : route.fallback(),
+  );
+
+/** Lets the page read the chats again as it does by itself when it is shown, and waits until it has. */
+async function refreshByItself(page) {
+  const read = ['requestfinished', 'requestfailed'].map((event) =>
+    page.waitForEvent(event, (request) =>
+      request.url().endsWith('/api/snapshot'),
+    ),
+  );
+  const health = page.waitForResponse('**/api/health');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await Promise.all([Promise.any(read), health]);
+  // The page has handled both answers and drawn itself again.
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 100)));
+}
+
+test('what is wrong with the form is shown beside its buttons on a phone, and a long message is kept whole', async () => {
+  const fixture = await openFixture();
+  try {
+    const form = await openAtPhoneSize(fixture);
+    await form.open();
+    const refused = async (text) => {
+      await form.submit.click();
+      await form.problem.getByText(text).waitFor();
+      const [problem, button] = await Promise.all([
+        form.problem.boundingBox(),
+        form.submit.boundingBox(),
+      ]);
+      assert.ok(problem.y >= 0);
+      assert.ok(problem.y + problem.height <= button.y);
+      assert.ok(button.y + button.height <= 851);
+      assert.equal(created(fixture).length, 0);
+    };
+    await form.prompt.fill('Synthetic assignment');
+    await form.folder.fill('Synthetic project');
+    await refused(/^Ange hela sökvägen/);
+    await form.folder.fill('C:/Synthetic/project');
+    assert.equal(await form.problem.isVisible(), false);
+    await form.prompt.fill('   ');
+    await refused('Skriv det första meddelandet.');
+
+    const pasted = `${'x'.repeat(20_998)} SLUT`;
+    await form.prompt.fill('');
+    await form.page.evaluate(
+      (text) => document.execCommand('insertText', false, text),
+      pasted,
+    );
+    await refused(/^Meddelandet har 21\s003 tecken\. .* högst 20\s000\.$/);
+    assert.equal(await form.prompt.inputValue(), pasted);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('Ny chatt follows the project filter until the user picks a folder, and shows no family as Välj familj', async () => {
+  const fixture = await openFixture();
+  try {
+    fixture.data.projects = [
+      { name: 'Example project', folder: 'c:/synthetic/example' },
+      { name: 'Other project', folder: 'c:/synthetic/other' },
+    ];
+    const form = await openAtPhoneSize(fixture, { remote: true });
+    const openedWith = async (project) => {
+      await form.page.locator('#project').selectOption(project);
+      await form.open();
+      return form.folder.inputValue();
+    };
+    assert.equal(await openedWith('Example project'), 'c:/synthetic/example');
+    await form.cancel.click();
+    assert.equal(await openedWith('Other project'), 'c:/synthetic/other');
+    await form.cancel.click();
+    assert.equal(await openedWith(''), '');
+    // The same folder, now the user's own choice.
+    await form.page
+      .getByLabel('Befintliga projektmappar')
+      .selectOption('Example project');
+    await form.cancel.click();
+    assert.equal(await openedWith('Other project'), 'c:/synthetic/example');
+    await form.cancel.click();
+
+    await form.page
+      .locator('[data-action="group"][data-key="__unassigned__"]')
+      .click();
+    await form.open();
+    assert.equal(
+      await form.family.evaluate((select) => select.selectedOptions[0]?.text),
+      'Välj familj',
+    );
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('a start without an answer is repeated under its id, and only a created chat empties the message', async () => {
+  const fixture = await openFixture();
+  try {
+    await fetch(`${fixture.url}/api/action`, {
+      method: 'POST',
+      headers: {
+        Origin: fixture.url,
+        'Content-Type': 'application/json',
+        'X-Command-Central-Client': 'dashboard',
+      },
+      body: JSON.stringify({
+        action: 'save-group',
+        group: {
+          id: 'personal:synthetic',
+          name: 'Synthetic family',
+          chatKeys: [],
+        },
+      }),
+    });
+    const form = await openAtPhoneSize(fixture);
+    const { page } = form;
+    // The server handles the start, but its answer never reaches the page.
+    await answerAction(page, 'create-chat', async (route) => {
+      await route.fetch();
+      await route.abort('connectionreset');
+    });
+    const unanswered = async () => {
+      await form.submit.click();
+      await form.notice.getByText(/^Begäran kunde inte bekräftas/).waitFor();
+      await form.open();
+    };
+    await form.open();
+    await form.folder.fill('C:/Synthetic/project');
+    await form.title.fill('Synthetic name');
+    await form.prompt.fill('Synthetic assignment');
+    await form.family.selectOption('Synthetic family');
+    await unanswered();
+    await unanswered();
+    await form.prompt.fill('Synthetic changed assignment');
+    await unanswered();
+    const [first, repeated, changed] = created(fixture);
+    assert.deepEqual(repeated, first);
+    assert.equal(first.familyId, 'personal:synthetic');
+    assert.notEqual(changed.requestId, first.requestId);
+
+    await page.unroute('**/api/action');
+    await form.submit.click();
+    await form.notice.getByText(/^Chatten har skapats/).waitFor();
+    assert.equal(created(fixture)[3].requestId, changed.requestId);
+    await form.open();
+    assert.equal(await form.title.inputValue(), '');
+    assert.equal(await form.prompt.inputValue(), '');
+    assert.equal(await form.folder.inputValue(), 'C:/Synthetic/project');
+    assert.equal(await form.family.inputValue(), '');
+
+    // An answered start is over, so the same words again are a new chat.
+    await form.prompt.fill('Synthetic changed assignment');
+    await form.submit.click();
+    await form.notice.getByText(/^Chatten har skapats/).waitFor();
+    assert.notEqual(created(fixture)[4].requestId, changed.requestId);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('the result of an action stays until Uppdatera, and a refresh takes back only its own failure', async () => {
+  const fixture = await openFixture();
+  try {
+    const { page, notice, ...form } = await openAtPhoneSize(fixture);
+    const failReads = () =>
+      page.route('**/api/snapshot', (route) => route.abort('failed'));
+    const failed = notice.getByText(/^Kunde inte uppdatera/);
+    await failReads();
+    await refreshByItself(page);
+    await failed.waitFor();
+    await page.unroute('**/api/snapshot');
+    await refreshByItself(page);
+    await notice.waitFor({ state: 'hidden' });
+
+    fixture.data.startRefusal = 'Syntetiskt skäl.';
+    await form.open();
+    await form.folder.fill('C:/Synthetic/project');
+    await form.prompt.fill('Synthetic assignment');
+    await form.submit.click();
+    const refusal = notice.getByText('Syntetiskt skäl.', { exact: true });
+    await refusal.waitFor();
+    await refreshByItself(page);
+    assert.equal(await refusal.isVisible(), true);
+    await failReads();
+    await refreshByItself(page);
+    await page.locator('#connection[data-connected="false"]').waitFor();
+    assert.equal(await refusal.isVisible(), true);
+    await page.unroute('**/api/snapshot');
+    await page.getByRole('button', { name: 'Uppdatera', exact: true }).click();
+    await notice.waitFor({ state: 'hidden' });
+
+    // The list could not be read after the start, but the start itself was answered.
+    fixture.data.startRefusal = undefined;
+    await failReads();
+    await form.open();
+    await form.submit.click();
+    await notice.getByText(/^Chatten har skapats/).waitFor();
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('a locked phone is told that nothing was done and is asked to unlock at once', async () => {
+  const fixture = await openFixture();
+  try {
+    const { page, notice, ...form } = await openAtPhoneSize(fixture);
+    const access = page.locator('#pair-dialog');
+    const locked = (route) =>
+      route.fulfill({ status: 423, json: { error: 'Locked' } });
+    await answerAction(page, 'create-chat', locked);
+    await answerAction(page, 'send', locked);
+    await answerAction(page, 'save-group', locked);
+    const told = async (text) => {
+      await notice.getByText(text, { exact: true }).waitFor();
+      assert.equal(await access.isVisible(), true);
+      await access.evaluate((dialog) => dialog.close());
+    };
+    await form.open();
+    await form.folder.fill('C:/Synthetic/project');
+    await form.prompt.fill('Synthetic assignment');
+    await form.submit.click();
+    await told('Telefonen var låst. Chatten startades inte.');
+    await form.open();
+    assert.equal(await form.prompt.inputValue(), 'Synthetic assignment');
+    await form.cancel.click();
+
+    await page
+      .getByRole('checkbox', { name: 'Markera Synthetic first task' })
+      .check();
+    await page.locator('#message').fill('Synthetic message');
+    await page.locator('#send').click();
+    await told('Telefonen var låst. Inget skickades.');
+    await page.getByLabel('Gruppnamn', { exact: true }).fill('Synthetic');
+    await page.getByLabel('Gruppnamn', { exact: true }).press('Enter');
+    await told('Telefonen var låst. Inget ändrades.');
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('on a phone the result of an action is read where the page is scrolled to, without moving it', async () => {
+  const fixture = await openFixture();
+  try {
+    const { page, notice } = await openAtPhoneSize(fixture);
+    await page
+      .getByRole('checkbox', { name: 'Markera Synthetic first task' })
+      .check();
+    const message = page.locator('#message');
+    await message.fill('Synthetic message');
+    const send = page.locator('#send');
+    // The tap itself then scrolls nothing.
+    await send.evaluate((button) => button.scrollIntoView({ block: 'end' }));
+    const before = await message.boundingBox();
+    assert.ok(await page.evaluate(() => window.scrollY > 0));
+    await send.click();
+    await notice.getByText(/^Resultatet per mottagare/).waitFor();
+    const shown = await notice.boundingBox();
+    assert.ok(shown.y >= 0 && shown.y < 40, `at ${shown.y}`);
+    const after = await message.boundingBox();
+    assert.ok(Math.abs(after.y - before.y) < 2, `${before.y} to ${after.y}`);
+    // Drawn above the panel it lies on, and below the button that brings a hidden panel back.
+    assert.equal(
+      await notice.evaluate((element) => {
+        const { left, top, width, height } = element.getBoundingClientRect();
+        return (
+          document.elementFromPoint(left + width / 2, top + height / 2) ===
+          element
+        );
+      }),
+      true,
+    );
+    const layer = (selector) =>
+      page
+        .locator(selector)
+        .evaluate((element) => Number(getComputedStyle(element).zIndex));
+    assert.ok((await layer('#notice')) < (await layer('.panel-edge-families')));
+  } finally {
+    await fixture.close();
+  }
+});

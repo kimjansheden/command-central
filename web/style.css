@@ -657,6 +657,12 @@ tr.selected {
   #groups {
     max-height: 200px;
   }
+  /* What became of an action is read wherever the page is scrolled to, below the edge buttons. */
+  #notice {
+    position: sticky;
+    top: 8px;
+    z-index: 4;
+  }
 }
 .connection > span[data-connected='true']::before {
   background: #6fe2b1;
@@ -964,6 +970,29 @@ dialog::backdrop {
 dialog form {
   display: grid;
   gap: 12px;
+}
+/* Ny chatt: only the fields scroll, so what is wrong with the form and its buttons are always in view. */
+#create-dialog {
+  overflow: hidden;
+}
+#create-dialog[open] {
+  display: flex;
+}
+#create-form {
+  flex: 1;
+  min-width: 0;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.create-fields {
+  display: grid;
+  gap: 12px;
+  overflow: auto;
+  /* Room for the focus ring, which the scrolling edge would cut. */
+  margin: -5px;
+  padding: 5px;
+}
+#create-status {
+  margin: 0;
 }
 .sidebar select {
   width: 100%;

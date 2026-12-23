@@ -6,7 +6,7 @@ import { control } from './dom';
 import { renderDashboard, selectedFamilyIds, type BrowserView } from './render';
 import { filteredChats } from './chatFilter';
 import { wireFamilyGestures } from './families';
-import { wireChatCreation } from './newChat';
+import { wireChatCreation, type ActionResult } from './newChat';
 import { wireFamilyLayout } from './familyLayout';
 import { wireColumnResize } from './columnResize';
 import { keepLayoutChoice, wireWorkspaceLayout } from './workspaceLayout';
@@ -32,7 +32,7 @@ import { PhoneLocked, wirePhoneAccess } from './phoneAccess';
 import { wireDeviceAccess } from './deviceAccess';
 import { wireAppUpdate } from './appUpdate';
 import { wireBackButton } from './backButton';
-import { api, nativeBridge } from './transport';
+import { api, nativeBridge, type ApiResponse } from './transport';
 
 const view: BrowserView = {
   ...structuredClone(initialView),
@@ -50,6 +50,20 @@ let reading = false;
 // The app shows the phone's layout from the start, also when the computer cannot be reached.
 if (nativeBridge()) document.body.classList.add('remote');
 
+const REFRESH_FAILED =
+  'Kunde inte uppdatera. Tidigare data behålls. Kontrollera att webbservern körs och försök igen.';
+const SELECTION_NOT_SAVED =
+  'Markeringen finns kvar här men kunde inte sparas på servern. Försök markera igen när anslutningen fungerar.';
+
+/** Clears one failure once its cause is gone or tried again; what an action said stays to be read. */
+function takeBack(notice: string): void {
+  if (view.notice === notice) view.notice = '';
+}
+
+/** Only the phone's entrance answers these, before it does anything: not paired, or not unlocked by a Titan. */
+const phoneRefused = ({ status }: ApiResponse) =>
+  status === 401 || status === 423;
+
 /** Reads the shared server state; polling never invokes a message action. */
 async function loadSnapshot(): Promise<void> {
   const [response, location] = await Promise.all([
@@ -64,9 +78,7 @@ async function loadSnapshot(): Promise<void> {
   // Its layout applies before the phone is unlocked, behind the access dialog too.
   const remote = 'remote' in health && health.remote === true;
   document.body.classList.toggle('remote', remote);
-  // Only the phone's entrance answers these: not paired, or not unlocked by a Titan.
-  if (response.status === 401 || response.status === 423)
-    throw new PhoneLocked();
+  if (phoneRefused(response)) throw new PhoneLocked();
   if (!response.ok) throw new Error('Snapshot failed');
   if (!remote) {
     if (
@@ -118,30 +130,39 @@ async function refresh(): Promise<void> {
   reading = true;
   try {
     await loadSnapshot();
-    view.notice = '';
+    takeBack(REFRESH_FAILED);
     phone.close();
     refreshReader(view);
     appUpdate.check();
   } catch (error) {
     view.online = false;
     if (error instanceof PhoneLocked) {
-      view.notice = '';
+      takeBack(REFRESH_FAILED);
       phone.show();
-    } else
-      view.notice =
-        'Kunde inte uppdatera. Tidigare data behålls. Kontrollera att webbservern körs och försök igen.';
+    } else view.notice ||= REFRESH_FAILED;
   } finally {
     reading = false;
     render();
   }
 }
 
-/** Executes one explicit click without automatic retries; ambiguous delivery stays visible as uncertainty. */
-async function act(
+/** What a locked phone's action left undone. */
+function notDone(action: Request['action']): string {
+  if (action === 'send') return 'Inget skickades.';
+  if (action === 'create-chat') return 'Chatten startades inte.';
+  return 'Inget ändrades.';
+}
+
+/**
+ * Executes one explicit click without automatic retries; ambiguous delivery stays visible as uncertainty.
+ * Says whether the server answered, and the state it gave a new chat.
+ */
+async function perform(
   request: Request,
   trigger: 'command' | 'drag-drop' = 'command',
-): Promise<void> {
-  if (view.busy) return;
+): Promise<ActionResult> {
+  const result: ActionResult = { answered: false };
+  if (view.busy) return result;
   view.busy = true;
   view.notice = '';
   render();
@@ -155,17 +176,29 @@ async function act(
       },
       body: JSON.stringify(request),
     });
+    if (phoneRefused(response)) {
+      result.answered = true;
+      view.notice = `Telefonen var låst. ${notDone(request.action)}`;
+      phone.show();
+      return result;
+    }
     if (response.status === 422) {
       // Refused before anything was done, for a reason the operator can act on.
       view.notice = ((await response.json()) as { error: string }).error;
-      return;
+      result.answered = true;
+      return result;
     }
     if (!response.ok) throw new Error('Action failed');
     const outcome = (await response.json()) as {
       state?: string;
       note?: string;
     };
-    await loadSnapshot();
+    result.answered = true;
+    result.state = outcome.state;
+    await loadSnapshot().catch((error: unknown) => {
+      // What became of a new chat is known, whether or not the list can be read again.
+      if (request.action !== 'create-chat') throw error;
+    });
     completeTagEdit(view, request);
     if (request.action === 'save-group') {
       view.groupId = request.group.id;
@@ -209,6 +242,15 @@ async function act(
     view.busy = false;
     render();
   }
+  return result;
+}
+
+/** The form of `perform` for callers that only need it to finish. */
+async function act(
+  request: Request,
+  trigger: 'command' | 'drag-drop' = 'command',
+): Promise<void> {
+  await perform(request, trigger);
 }
 
 /** Rebuilds metadata rows while returning keyboard focus to the same action when it still exists. */
@@ -326,10 +368,10 @@ function showOverviewStatus(status: string): void {
 
 /** Selection persistence is separate from explicit message and membership actions. */
 function selectionChanged(): void {
+  takeBack(SELECTION_NOT_SAVED);
   render();
   void rememberSelection(view).catch(() => {
-    view.notice =
-      'Markeringen finns kvar här men kunde inte sparas på servern. Försök markera igen när anslutningen fungerar.';
+    view.notice = SELECTION_NOT_SAVED;
     render();
   });
 }
@@ -397,6 +439,9 @@ control<HTMLButtonElement>('#add-search-selection').onclick = () => {
 };
 
 control<HTMLButtonElement>('#refresh').onclick = () => {
+  // Asking for the current state is also being done with the last action's result.
+  view.notice = '';
+  render();
   void refresh();
 };
 control<HTMLButtonElement>('#clear-selection').onclick = () => {
@@ -483,7 +528,7 @@ window.setInterval(() => {
   if (!document.hidden) void refresh();
 }, 30000);
 wireFamilyGestures(view, act);
-wireChatCreation(view, act);
+wireChatCreation(view, perform);
 /** Reads the snapshot again after a change made outside `act`, or one the server completed later. */
 const reload = async (): Promise<void> => {
   await loadSnapshot();
