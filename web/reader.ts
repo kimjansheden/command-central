@@ -503,7 +503,7 @@ function renderReply(view: BrowserView, chat: Chat | undefined): void {
     ) {
       if (reply.value === draft.sent.message) reply.value = '';
       setFiles([]);
-      clearReaderSettings(draft.sent.settings);
+      clearReaderSettings(reader.chatKey, draft.sent.settings);
     }
     draft.sent = null;
     draft.failure = '';
@@ -752,7 +752,7 @@ export function wireReader(
     if (!message.trim() && files.length === 0) return;
     // Another chat can be opened during the upload and the send, so everything the reply needs is taken now.
     const { chatKey, draft } = reader;
-    const settings = chosenSettings();
+    const settings = chosenSettings(chatKey);
     Object.assign(draft, { replyId: '', sent: null, failure: '' });
     let attachments: string[] = [];
     try {

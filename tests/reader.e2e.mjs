@@ -680,6 +680,103 @@ test('a link that is no web or mail address is only its text', async () => {
   }
 });
 
+test('a web link ends after its text, also when that text holds an address in angle brackets', async () => {
+  const fixture = await openFixture();
+  try {
+    fixture.data.conversations[
+      'codex:50000000-0000-4000-8000-000000000001'
+    ].push({
+      id: 'synthetic-nested-address',
+      kind: 'assistant',
+      text: '[see <src:reader.ts> now](https://example.test/x) after\n\nSynthetic next paragraph\n\n```\nsynthetic code\n```',
+      atMs: 3000,
+    });
+    const page = await fixture.browser.newPage();
+    page.setDefaultTimeout(10000);
+    await page.goto(fixture.url);
+    await page
+      .getByRole('button', { name: 'Läs Synthetic first task', exact: true })
+      .click();
+    const message = page.locator('.reader-text').last();
+    await message.getByText('Synthetic next paragraph').waitFor();
+    assert.deepEqual(
+      await message
+        .locator('a')
+        .evaluateAll((links) =>
+          links.map((link) => [link.getAttribute('href'), link.textContent]),
+        ),
+      [['https://example.test/x', 'see src:reader.ts now']],
+    );
+    assert.equal(
+      await message.locator('p').first().textContent(),
+      'see src:reader.ts now after',
+    );
+    assert.equal(await message.locator('pre').count(), 1);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('the skills asked for in a closed chat are not listed in the next one', async () => {
+  const fixture = await openFixture();
+  try {
+    const page = await fixture.browser.newPage();
+    page.setDefaultTimeout(10000);
+    const { promise: held, resolve: release } = Promise.withResolvers();
+    await page.route('**/api/action', async (route) => {
+      if (route.request().postDataJSON().action === 'provider-skills')
+        await held;
+      await route.continue();
+    });
+    await page.goto(fixture.url);
+    const reader = page.locator('#reader');
+    const reply = reader.getByLabel('Svar till chatten', { exact: true });
+    const skills = reader.locator('#reader-skills');
+    const open = async (title) => {
+      await page
+        .getByRole('button', { name: `Läs ${title}`, exact: true })
+        .click();
+      await reader.getByRole('heading', { name: title }).waitFor();
+    };
+    const close = () =>
+      reader.getByRole('button', { name: 'Stäng', exact: true }).click();
+    // Both chats have a reply that ends in the same started name.
+    await open('Synthetic second task');
+    await reply.pressSequentially('Then /syn');
+    await close();
+    await open('Synthetic first task');
+    await reply.pressSequentially('/syn');
+    await close();
+    await open('Synthetic second task');
+    const answers = ['claude', 'codex'].map((provider) =>
+      page.waitForResponse(
+        (response) =>
+          response.request().postDataJSON()?.provider === provider &&
+          response.request().postDataJSON().action === 'provider-skills',
+      ),
+    );
+    release();
+    for (const answer of await Promise.all(answers)) await answer.finished();
+    // The page has had its turn with both answers after two frames.
+    await page.evaluate(
+      () =>
+        new Promise((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(done)),
+        ),
+    );
+    assert.equal(await skills.isVisible(), false);
+    assert.equal(await reply.inputValue(), 'Then /syn');
+
+    // Typing on lists the open chat's own skills.
+    await reply.press('End');
+    await reply.pressSequentially('thetic-r');
+    await skills.getByRole('option').first().click();
+    assert.equal(await reply.inputValue(), 'Then /synthetic-review ');
+  } finally {
+    await fixture.close();
+  }
+});
+
 test('an enlarged wide picture scrolls sideways in its own box', async () => {
   const fixture = await openFixture();
   try {

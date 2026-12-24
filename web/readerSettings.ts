@@ -3,6 +3,7 @@ import { control } from './dom';
 import {
   fetchCatalog,
   NO_CHOICE,
+  type Choice,
   readChoice as readControls,
   renderChoices,
   requestedChoice,
@@ -28,6 +29,8 @@ type Stored = {
   daybreak?: boolean | null;
 };
 
+const LOADING = 'Hämtar modeller…';
+
 const state = {
   /** The chat the controls describe; empty when it cannot switch. */
   chatKey: '',
@@ -37,6 +40,18 @@ const state = {
   shown: null as { catalog: Catalog; stored: Stored } | null,
   issue: '',
 };
+
+/** What was chosen for each chat's reply when its controls were last given to another chat. */
+const waiting = new Map<string, Choice>();
+
+const isShown = (chatKey: string) => state.chatKey === chatKey && !!state.shown;
+
+/** The choice made for a chat's next reply, whether or not its controls show it. */
+function choiceFor(chatKey: string): Choice {
+  return isShown(chatKey)
+    ? readControls(controls())
+    : (waiting.get(chatKey) ?? NO_CHOICE);
+}
 
 /** Each provider's catalog, read once per page; a failed read is asked for again. */
 const catalogs = new Map<string, Promise<Catalog>>();
@@ -103,9 +118,12 @@ function validate(): void {
   state.issue = validateChoices(catalog, controls(), keepCurrent(stored));
 }
 
-/** Empties and locks the controls for another chat; its values are read next. */
+/** Empties and locks the controls for another chat, whose values are read next; the last chat's choice waits for it. */
 function startChoice(chatKey: string): void {
-  Object.assign(state, { chatKey, moment: '', shown: null, issue: '' });
+  waiting.set(state.chatKey, choiceFor(state.chatKey));
+  // A reply with a choice is not sent before the controls show it.
+  const issue = Object.values(choiceFor(chatKey)).some(Boolean) ? LOADING : '';
+  Object.assign(state, { chatKey, moment: '', shown: null, issue });
   control('#reader-settings').hidden = !chatKey;
   const choice = controls();
   renderChoices(
@@ -115,7 +133,7 @@ function startChoice(chatKey: string): void {
     keepCurrent({ model: null, effort: null }),
   );
   choice.model.disabled = true;
-  say(chatKey ? 'Hämtar modeller…' : '');
+  say(chatKey ? LOADING : '');
 }
 
 /** Draws what the chat's provider offers and has stored; a choice being made is kept. */
@@ -137,18 +155,19 @@ async function readChoice(chat: Chat, changed: () => void): Promise<void> {
       shown.stored.daybreak === stored.daybreak
     )
       return;
+    const chosen = choiceFor(chatKey);
     state.shown = { catalog, stored };
     const choice = controls();
-    renderChoices(catalog, readControls(choice), choice, keepCurrent(stored));
+    renderChoices(catalog, chosen, choice, keepCurrent(stored));
     choice.model.disabled = false;
     validate();
     changed();
   } catch {
     // A later failed read leaves the values already shown.
-    if (current() && !state.shown)
-      say(
-        'Modellerna kunde inte hämtas. Chatten behåller sin modell och nivå.',
-      );
+    if (!current() || state.shown) return;
+    state.issue = '';
+    say('Modellerna kunde inte hämtas. Chatten behåller sin modell och nivå.');
+    changed();
   }
 }
 
@@ -183,17 +202,26 @@ export function readerSettingsIssue(): string {
   return state.issue;
 }
 
-/** The choice to send with a reply; an empty select sends nothing. */
-export function chosenSettings(): RequestedChoice {
-  return requestedChoice(readControls(controls()));
+/** The choice to send with a chat's reply: what its controls show. An empty select sends nothing. */
+export function chosenSettings(chatKey: string): RequestedChoice {
+  return requestedChoice(isShown(chatKey) ? choiceFor(chatKey) : NO_CHOICE);
 }
 
-/** Empties what a sent reply carried; a choice made for the next reply stays. */
-export function clearReaderSettings(sent: RequestedChoice): void {
-  const { model, effort, daybreak } = controls();
-  const next = chosenSettings();
-  if (next.model === sent.model) model.value = '';
-  if (next.effort === sent.effort) effort.value = '';
-  if (next.daybreak === sent.daybreak) daybreak.value = '';
+/** Empties what a chat's sent reply carried; a choice made for the next reply stays. */
+export function clearReaderSettings(
+  chatKey: string,
+  sent: RequestedChoice,
+): void {
+  const left = { ...choiceFor(chatKey) };
+  const next = requestedChoice(left);
+  for (const key of ['model', 'effort', 'daybreak'] as const)
+    if (next[key] === sent[key]) left[key] = '';
+  if (!isShown(chatKey)) {
+    waiting.set(chatKey, left);
+    return;
+  }
+  const choice = controls();
+  for (const key of ['model', 'effort', 'daybreak'] as const)
+    choice[key].value = left[key];
   validate();
 }

@@ -241,6 +241,97 @@ test('a choice belongs to one chat, and other sources show none', async () => {
   }
 });
 
+test('the choice for an unsent reply waits with it while another chat is read', async () => {
+  const fixture = await openFixture();
+  fixture.data.chatSettings[CODEX] = {
+    model: 'synthetic-codex',
+    effort: 'low',
+    daybreak: false,
+  };
+  try {
+    const { errors, open } = await openPage(fixture);
+    const first = await open('Synthetic first task');
+    await keeps(first.daybreak, 'Behåll nuvarande (av)');
+    await first.reply.fill('Synthetic reply that waits');
+    await first.model.selectOption('synthetic-codex');
+    await first.effort.selectOption('high');
+    await first.daybreak.selectOption('På');
+    await first.close();
+    const second = await open('Synthetic second task');
+    await keeps(second.effort, 'Behåll nuvarande (low)');
+    assert.equal(await second.model.inputValue(), '');
+    assert.equal(await second.effort.inputValue(), '');
+    await second.close();
+
+    const again = await open('Synthetic first task');
+    await keeps(again.daybreak, 'Behåll nuvarande (av)');
+    assert.equal(await again.model.inputValue(), 'synthetic-codex');
+    assert.equal(await again.effort.inputValue(), 'high');
+    assert.equal(
+      await again.daybreak.locator('option:checked').textContent(),
+      'På',
+    );
+    await again.send.click();
+    await again.says('Leveranskvitto: Inväntar kvitto');
+    const [sent] = sends(fixture);
+    assert.equal(sent.message, 'Synthetic reply that waits');
+    assert.equal(sent.model, 'synthetic-codex');
+    assert.equal(sent.effort, 'high');
+    assert.equal(sent.daybreak, true);
+    assert.deepEqual(errors, []);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('a reply waits until its controls show the choice made for it, and goes without one that they cannot show', async () => {
+  const fixture = await openFixture();
+  try {
+    const { page, errors, open } = await openPage(fixture);
+    const first = await open('Synthetic first task');
+    await keeps(first.effort, 'Behåll nuvarande (low)');
+    await first.reply.fill('Synthetic reply that waits');
+    await first.effort.selectOption('high');
+    await first.close();
+    await (await open('Synthetic second task')).close();
+
+    // First the chat's stored values cannot be read, then they are late.
+    let answer = (route) => route.abort();
+    await page.route('**/api/action', (route) =>
+      route.request().postDataJSON().action === 'chat-settings'
+        ? answer(route)
+        : route.fallback(),
+    );
+    const again = await open('Synthetic first task');
+    await again.says(
+      'Modellerna kunde inte hämtas. Chatten behåller sin modell och nivå.',
+    );
+    assert.equal(await again.send.isDisabled(), false);
+    await again.close();
+
+    const { promise: held, resolve: release } = Promise.withResolvers();
+    answer = async (route) => {
+      await held;
+      await route.fallback();
+    };
+    await (await open('Synthetic second task')).close();
+    await open('Synthetic first task');
+    await again.says('Hämtar modeller…');
+    assert.equal(await again.send.isDisabled(), true);
+    release();
+    await page.waitForFunction(
+      () => document.querySelector('#reader-effort').value === 'high',
+    );
+    await again.send.click();
+    await again.says('Leveranskvitto: Inväntar kvitto');
+    assert.equal(sends(fixture)[0].effort, 'high');
+    assert.equal(await again.effort.inputValue(), '');
+    assert.deepEqual(errors, []);
+  } finally {
+    await fixture.close();
+  }
+});
+
 test('a reply is sent as usual when the catalog cannot be read', async () => {
   const fixture = await openFixture();
   try {

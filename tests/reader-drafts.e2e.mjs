@@ -79,6 +79,7 @@ test('a reply goes to the chat it was written in when another chat is opened dur
     assert.equal(await chat.reply.inputValue(), '');
     assert.equal(await chat.files.isVisible(), false);
     await chat.reply.fill('Synthetic draft to the second');
+    await chat.effort.selectOption('high');
     // One request at a time: this reply waits for the one that is being sent.
     assert.equal(await chat.send.textContent(), 'Begäran pågår…');
     assert.equal(await chat.send.isDisabled(), true);
@@ -102,6 +103,10 @@ test('a reply goes to the chat it was written in when another chat is opened dur
     await chat.says(chat.receipt, 'Leveranskvitto: Inväntar kvitto');
     assert.equal(await chat.reply.inputValue(), '');
     assert.equal(await chat.files.isVisible(), false);
+    assert.equal(await chat.effort.inputValue(), '');
+    // The same choice made for the other chat's reply is still there.
+    await chat.open('Synthetic second task');
+    assert.equal(await chat.effort.inputValue(), 'high');
   } finally {
     await fixture.close();
   }
@@ -138,6 +143,7 @@ test('a slow send leaves the chat that was opened meanwhile alone, and its failu
     const release = await chat.hold(isSend, true);
     await chat.open('Synthetic first task');
     await chat.reply.fill('Synthetic reply that fails');
+    await chat.effort.selectOption('low');
     await chat.send.click();
     await chat.open('Synthetic second task');
     await chat.reply.fill('Synthetic reply to the second');
@@ -151,6 +157,7 @@ test('a slow send leaves the chat that was opened meanwhile alone, and its failu
     await chat.open('Synthetic first task');
     await chat.says(chat.receipt, UNCONFIRMED);
     assert.equal(await chat.reply.inputValue(), 'Synthetic reply that fails');
+    assert.equal(await chat.effort.inputValue(), 'low');
     await chat.reply.press('End');
     await chat.reply.press('!');
     assert.equal(await chat.receipt.textContent(), '');

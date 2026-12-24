@@ -48,14 +48,19 @@ export function wireSkillPicker(
   changed: () => void,
 ): void {
   const list = control<HTMLElement>('#reader-skills');
+  /** Counts up when the list is asked for or put away, so that an answer to an earlier question draws nothing. */
+  let question = 0;
   const hide = () => {
+    question += 1;
     list.hidden = true;
     list.replaceChildren();
   };
 
   const choose = (source: Provider, name: string) => {
     const before = reply.value.slice(0, reply.selectionStart);
-    const start = before.length - (FRAGMENT.exec(before)?.[2]?.length ?? 0) - 1;
+    const typed = FRAGMENT.exec(before)?.[2];
+    if (typed === undefined) return hide();
+    const start = before.length - typed.length - 1;
     const inserted = `${PREFIX[source]}${name} `;
     reply.value =
       before.slice(0, start) + inserted + reply.value.slice(before.length);
@@ -71,12 +76,9 @@ export function wireSkillPicker(
       reply.value.slice(0, reply.selectionStart),
     )?.[2];
     if (!source || typed === undefined) return hide();
+    const asked = ++question;
     const skills = await skillsOf(source).catch(() => null);
-    // The reply may have changed while the list was read.
-    if (
-      FRAGMENT.exec(reply.value.slice(0, reply.selectionStart))?.[2] !== typed
-    )
-      return;
+    if (asked !== question) return;
     const wanted = typed.toLowerCase();
     const matches = (skills ?? []).filter((skill) =>
       skill.name.toLowerCase().includes(wanted),

@@ -15,18 +15,18 @@ const OPENS_OUTSIDE = /^(https?:|mailto:)/i;
 markdown.validateLink = () => true;
 markdown.core.ruler.push('link_targets', ({ tokens }) => {
   for (const { children } of tokens) {
-    // Links do not nest, so a closing token belongs to the last opening one.
-    let tag = 'a';
+    // An address in angle brackets can stand inside a link's text, so a closing token ends the innermost one.
+    const open: string[] = [];
     for (const token of children ?? []) {
       if (token.type === 'link_open') {
         const address = String(token.attrGet('href'));
-        tag = OPENS_OUTSIDE.test(address) ? 'a' : 'span';
-        if (tag === 'a') {
+        token.tag = OPENS_OUTSIDE.test(address) ? 'a' : 'span';
+        open.push(token.tag);
+        if (token.tag === 'a') {
           token.attrSet('target', '_blank');
           token.attrSet('rel', 'noopener noreferrer');
         } else token.attrs = [['title', markdown.normalizeLinkText(address)]];
-      }
-      if (token.type.startsWith('link_')) token.tag = tag;
+      } else if (token.type === 'link_close') token.tag = open.pop() ?? 'a';
     }
   }
 });
