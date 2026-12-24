@@ -621,7 +621,8 @@ tr.selected {
     grid-column: 3;
   }
 }
-@media (max-width: 720px) {
+/* A phone's screen, upright or on its side; web/main.ts asks the same. */
+@media (max-width: 720px), (max-height: 500px) {
   body {
     --page-gutter: 12px;
     --page-end: 18px;
@@ -1096,8 +1097,8 @@ td:last-child {
   text-align: right;
 }
 
-/* On a narrow screen each chat is a card, so its title, status and Läs show without scrolling sideways. */
-@media (max-width: 720px) {
+/* On a phone's screen each chat is a card, so its title, status and Läs show without scrolling sideways. */
+@media (max-width: 720px), (max-height: 500px) {
   .table-scroll table {
     display: block;
     /* The column widths are set on the element and belong to the wide table. */
@@ -1623,8 +1624,8 @@ details[open] > summary > .reader-icon {
   white-space: nowrap;
 }
 
-/* A phone-width reading view fills the screen and gives the messages its width. */
-@media (max-width: 720px) {
+/* On a phone's screen the reading view fills it and gives the messages its width. */
+@media (max-width: 720px), (max-height: 500px) {
   dialog.reader {
     width: 100%;
     max-width: 100%;
@@ -1696,6 +1697,19 @@ details[open] > summary > .reader-icon {
   }
   #reader-receipt {
     font-size: 11px;
+  }
+}
+/*
+ * A phone on its side has no height for the messages and the reply at once, so the view itself scrolls.
+ * An upright phone is as low with its keyboard open, but narrower, and keeps the reply in view.
+ */
+@media (max-height: 500px) and (min-width: 560px) {
+  dialog.reader {
+    grid-template-rows: none;
+    overflow-y: auto;
+  }
+  .reader-messages {
+    min-height: 75dvh;
   }
 }
 

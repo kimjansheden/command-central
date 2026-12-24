@@ -2,11 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { openFixture, familyButton } from './browserFixture.mjs';
 
-/** Opens the page the way the phone's entrance serves it: a narrow screen and a health answer that says so. */
-async function openAsPhone(fixture) {
-  const page = await fixture.browser.newPage({
-    viewport: { width: 390, height: 844 },
-  });
+/** Opens the page the way the phone's entrance serves it: a phone's screen and a health answer that says so. */
+async function openAsPhone(fixture, viewport = { width: 390, height: 844 }) {
+  const page = await fixture.browser.newPage({ viewport });
   page.setDefaultTimeout(10000);
   await page.route('**/api/health', async (route) => {
     const response = await route.fetch();
@@ -78,6 +76,81 @@ test('a chat on a phone shows status, activity and Läs under its whole title, w
     await page.setViewportSize({ width: 1400, height: 900 });
     await row.locator('.chat-title').click();
     assert.equal(await page.locator('#reader[open]').count(), 0);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('a phone on its side shows whole cards and a reading view that scrolls to Skicka svar', async () => {
+  const fixture = await openFixture();
+  try {
+    const side = { width: 851, height: 393 };
+    const page = await openAsPhone(fixture, side);
+    const cards = () =>
+      page
+        .locator('#chats tr')
+        .first()
+        .evaluate((row) => getComputedStyle(row).display !== 'table-row');
+    /** The reading view's own scrolling, and the parts of it that lie on the screen. */
+    const view = () =>
+      page.locator('#reader').evaluate((dialog) => {
+        const shown = (selector) => {
+          const box = dialog.querySelector(selector).getBoundingClientRect();
+          return {
+            height: Math.min(box.bottom, innerHeight) - Math.max(box.top, 0),
+            whole: box.top >= 0 && box.bottom <= innerHeight,
+          };
+        };
+        return {
+          scrolls: dialog.scrollHeight > dialog.clientHeight,
+          messages: shown('#reader-messages').height,
+          send: shown('#reader-send').whole,
+        };
+      });
+    assert.equal(await cards(), true);
+    for (const read of await page.locator('#chats .read').all()) {
+      // Read before anything is scrolled, which could move the list sideways.
+      const box = await read.boundingBox();
+      assert.ok(box.x >= 0 && box.x + box.width <= side.width);
+    }
+
+    await page
+      .locator('#chats .chat-title')
+      .filter({ hasText: 'Synthetic first task' })
+      .click();
+    const reader = page.locator('#reader[open]');
+    await reader.getByText('Synthetic message 24', { exact: true }).waitFor();
+    assert.ok((await view()).messages > side.height / 2);
+    await page.locator('#reader-title').hover();
+    await page.mouse.wheel(0, side.height);
+    await page.waitForFunction(
+      () =>
+        document.querySelector('#reader-send').getBoundingClientRect().bottom <=
+        innerHeight,
+    );
+    await reader.locator('#reader-reply').fill('Synthetic reply');
+    await reader.locator('#reader-send').click();
+    await reader
+      .getByText('Leveranskvitto: Inväntar kvitto', { exact: true })
+      .waitFor();
+
+    // An open keyboard leaves an upright phone as low as one on its side, and the reply stays in view.
+    await page.setViewportSize({ width: 390, height: 480 });
+    assert.deepEqual(
+      (({ scrolls, send }) => ({ scrolls, send }))(await view()),
+      { scrolls: false, send: true },
+    );
+    // Upright and on the computer the messages and the reply share the screen.
+    for (const [size, asCards] of [
+      [{ width: 390, height: 844 }, true],
+      [{ width: 1500, height: 950 }, false],
+    ]) {
+      await page.setViewportSize(size);
+      const { messages, ...rest } = await view();
+      assert.deepEqual(rest, { scrolls: false, send: true });
+      assert.ok(messages > size.height / 3);
+      assert.equal(await cards(), asCards);
+    }
   } finally {
     await fixture.close();
   }

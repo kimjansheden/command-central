@@ -55,6 +55,9 @@ let reading = false;
 // The app shows the phone's layout from the start, also when the computer cannot be reached.
 if (nativeBridge()) document.body.classList.add('remote');
 
+/** As in style.css, where the list becomes cards. */
+const PHONE_SCREEN = '(max-width: 720px), (max-height: 500px)';
+
 const REFRESH_FAILED =
   'Kunde inte uppdatera. Tidigare data behålls. Kontrollera att webbservern körs och försök igen.';
 const SELECTION_NOT_SAVED =
@@ -403,7 +406,7 @@ document.addEventListener('click', (event) => {
   // The title is the largest thing to tap in a phone's row, so there it opens the chat like Läs.
   if (
     event.target.closest('#chats .chat-title') &&
-    matchMedia('(max-width: 720px)').matches
+    matchMedia(PHONE_SCREEN).matches
   )
     event.target
       .closest('tr')
