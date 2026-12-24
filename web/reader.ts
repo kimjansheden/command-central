@@ -14,7 +14,7 @@ import { renderOpenButton } from './openChat';
 import { api } from './transport';
 import { deliveryLabel } from './delivery';
 import { messageTooLong } from './messageLimit';
-import { PHONE_WAS_LOCKED, PhoneLocked, showPhoneAccess } from './phoneAccess';
+import { PhoneRefused, showPhoneAccess } from './phoneAccess';
 import { renderMarkdown } from './markdown';
 import { icon, toolIconName } from './toolIcons';
 import { wireSkillPicker } from './skillPicker';
@@ -761,9 +761,9 @@ export function wireReader(
         renderReader(view);
       });
     } catch (error) {
-      const locked = error instanceof PhoneLocked;
-      draft.failure = `${locked ? PHONE_WAS_LOCKED : 'Filerna kunde inte laddas upp.'} Inget skickades.`;
-      if (locked) showPhoneAccess();
+      const refused = error instanceof PhoneRefused;
+      draft.failure = `${refused ? error.message : 'Filerna kunde inte laddas upp.'} Inget skickades.`;
+      if (refused) showPhoneAccess();
       return;
     } finally {
       draft.uploading = '';

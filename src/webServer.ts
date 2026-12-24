@@ -77,6 +77,8 @@ export async function startCentralWeb(
   },
 ) {
   let pending = Promise.resolve();
+  /** A list read that waits for its turn. Whoever asks meanwhile shares it, so reads given up on do not pile up. */
+  let waitingRead: Promise<unknown> | undefined;
   const execute =
     options.execute ??
     ((request: CentralRequest, origin?: FamilyOrigin) =>
@@ -85,7 +87,13 @@ export async function startCentralWeb(
     // Navigation and read-only lookups do not wait behind a source refresh or a send.
     if (INDEPENDENT_ACTIONS.has(request.action))
       return execute(request, origin);
-    const result = pending.then(() => execute(request, origin));
+    const reads = request.action === 'snapshot';
+    if (reads && waitingRead) return waitingRead;
+    const result = pending.then(() => {
+      if (reads) waitingRead = undefined;
+      return execute(request, origin);
+    });
+    if (reads) waitingRead = result;
     pending = result.then(
       () => undefined,
       () => undefined,

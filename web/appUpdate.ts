@@ -49,6 +49,8 @@ export function wireAppUpdate(): { check(): void } {
           : 'Uppdateringen kunde inte hämtas eller kontrolleras. Försök igen om en stund.';
     } finally {
       install.disabled = false;
+      // What came of it stays to be read before the offer is asked for again.
+      lastCheck = Date.now();
     }
   };
 

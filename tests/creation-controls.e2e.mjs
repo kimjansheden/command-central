@@ -499,6 +499,25 @@ async function openAtPhoneSize(fixture, { remote = false } = {}) {
   };
 }
 
+/** Saves an empty family that new chats can be put in. */
+const addFamily = (fixture) =>
+  fetch(`${fixture.url}/api/action`, {
+    method: 'POST',
+    headers: {
+      Origin: fixture.url,
+      'Content-Type': 'application/json',
+      'X-Command-Central-Client': 'dashboard',
+    },
+    body: JSON.stringify({
+      action: 'save-group',
+      group: {
+        id: 'personal:synthetic',
+        name: 'Synthetic family',
+        chatKeys: [],
+      },
+    }),
+  });
+
 const created = (fixture) =>
   fixture.commands.filter(({ action }) => action === 'create-chat');
 
@@ -509,6 +528,12 @@ const answerAction = (page, action, answer) =>
       ? answer(route)
       : route.fallback(),
   );
+
+/** The server handles the request, but its answer never reaches the page. */
+async function loseAnswer(route) {
+  await route.fetch();
+  await route.abort('connectionreset');
+}
 
 /** Lets the page read the chats again as it does by itself when it is shown, and waits until it has. */
 async function refreshByItself(page) {
@@ -604,29 +629,10 @@ test('Ny chatt follows the project filter until the user picks a folder, and sho
 test('a start without an answer is repeated under its id, and only a created chat empties the message', async () => {
   const fixture = await openFixture();
   try {
-    await fetch(`${fixture.url}/api/action`, {
-      method: 'POST',
-      headers: {
-        Origin: fixture.url,
-        'Content-Type': 'application/json',
-        'X-Command-Central-Client': 'dashboard',
-      },
-      body: JSON.stringify({
-        action: 'save-group',
-        group: {
-          id: 'personal:synthetic',
-          name: 'Synthetic family',
-          chatKeys: [],
-        },
-      }),
-    });
+    await addFamily(fixture);
     const form = await openAtPhoneSize(fixture);
     const { page } = form;
-    // The server handles the start, but its answer never reaches the page.
-    await answerAction(page, 'create-chat', async (route) => {
-      await route.fetch();
-      await route.abort('connectionreset');
-    });
+    await answerAction(page, 'create-chat', loseAnswer);
     const unanswered = async () => {
       await form.submit.click();
       await form.notice.getByText(/^Begäran kunde inte bekräftas/).waitFor();
@@ -638,6 +644,16 @@ test('a start without an answer is repeated under its id, and only a created cha
     await form.prompt.fill('Synthetic assignment');
     await form.family.selectOption('Synthetic family');
     await unanswered();
+    // That the phone was locked at a later try says nothing about the first.
+    await answerAction(page, 'create-chat', (route) =>
+      route.fulfill({ status: 423, json: { error: 'Locked' } }),
+    );
+    await form.submit.click();
+    const access = page.locator('#pair-dialog');
+    await access.waitFor();
+    await access.evaluate((dialog) => dialog.close());
+    await answerAction(page, 'create-chat', loseAnswer);
+    await form.open();
     await unanswered();
     await form.prompt.fill('Synthetic changed assignment');
     await unanswered();
@@ -666,13 +682,71 @@ test('a start without an answer is repeated under its id, and only a created cha
   }
 });
 
+test('a start without an answer keeps its folder and family when the list shows another project', async () => {
+  const fixture = await openFixture();
+  try {
+    await addFamily(fixture);
+    fixture.data.projects = [
+      { name: 'Example project', folder: 'c:/synthetic/example' },
+      { name: 'Other project', folder: 'c:/synthetic/other' },
+    ];
+    const form = await openAtPhoneSize(fixture, { remote: true });
+    const project = form.page.locator('#project');
+    await project.selectOption('Example project');
+    await form.open();
+    await form.family.selectOption('Synthetic family');
+    await form.prompt.fill('Synthetic assignment');
+    await answerAction(form.page, 'create-chat', loseAnswer);
+    await form.submit.click();
+    await form.notice.getByText(/^Begäran kunde inte bekräftas/).waitFor();
+    await form.page.unroute('**/api/action');
+
+    await project.selectOption('Other project');
+    await form.open();
+    await form.submit.click();
+    await form.notice.getByText(/^Chatten har skapats/).waitFor();
+    const [first, repeated] = created(fixture);
+    assert.equal(first.folder, 'c:/synthetic/example');
+    assert.equal(first.familyId, 'personal:synthetic');
+    assert.deepEqual(repeated, first);
+
+    // The start is over, so the form follows the list again.
+    await form.open();
+    assert.equal(await form.folder.inputValue(), 'c:/synthetic/other');
+    assert.equal(await form.family.inputValue(), '');
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('that a message was sent is said until the next refresh', async () => {
+  const fixture = await openFixture();
+  try {
+    const { page, notice } = await openAtPhoneSize(fixture);
+    await page
+      .getByRole('checkbox', { name: 'Markera Synthetic first task' })
+      .check();
+    await page.locator('#message').fill('Synthetic message');
+    await page.locator('#send').click();
+    await notice
+      .getByText('Resultatet per mottagare finns i leveranskvittona.', {
+        exact: true,
+      })
+      .waitFor();
+    await refreshByItself(page);
+    assert.equal(await notice.isVisible(), false);
+  } finally {
+    await fixture.close();
+  }
+});
+
 test('the result of an action stays until Uppdatera, and a refresh takes back only its own failure', async () => {
   const fixture = await openFixture();
   try {
     const { page, notice, ...form } = await openAtPhoneSize(fixture);
     const failReads = () =>
       page.route('**/api/snapshot', (route) => route.abort('failed'));
-    const failed = notice.getByText(/^Kunde inte uppdatera/);
+    const failed = notice.getByText(/^Datorn svarar, men listan/);
     await failReads();
     await refreshByItself(page);
     await failed.waitFor();
@@ -708,39 +782,43 @@ test('the result of an action stays until Uppdatera, and a refresh takes back on
   }
 });
 
-test('a locked phone is told that nothing was done and is asked to unlock at once', async () => {
+test('a refused phone is told why and that nothing was done, and gets the access dialog at once', async () => {
   const fixture = await openFixture();
   try {
     const { page, notice, ...form } = await openAtPhoneSize(fixture);
     const access = page.locator('#pair-dialog');
-    const locked = (route) =>
-      route.fulfill({ status: 423, json: { error: 'Locked' } });
-    await answerAction(page, 'create-chat', locked);
-    await answerAction(page, 'send', locked);
-    await answerAction(page, 'save-group', locked);
+    await page
+      .getByRole('checkbox', { name: 'Markera Synthetic first task' })
+      .check();
     const told = async (text) => {
       await notice.getByText(text, { exact: true }).waitFor();
       assert.equal(await access.isVisible(), true);
       await access.evaluate((dialog) => dialog.close());
     };
-    await form.open();
-    await form.folder.fill('C:/Synthetic/project');
-    await form.prompt.fill('Synthetic assignment');
-    await form.submit.click();
-    await told('Telefonen var låst. Chatten startades inte.');
-    await form.open();
-    assert.equal(await form.prompt.inputValue(), 'Synthetic assignment');
-    await form.cancel.click();
+    for (const [status, error, reason] of [
+      [423, 'Locked', 'Telefonen var låst.'],
+      [401, 'Not signed', 'Datorn godtog inte telefonens anrop.'],
+    ]) {
+      for (const action of ['create-chat', 'send', 'save-group'])
+        await answerAction(page, action, (route) =>
+          route.fulfill({ status, json: { error } }),
+        );
+      await form.open();
+      await form.folder.fill('C:/Synthetic/project');
+      await form.prompt.fill('Synthetic assignment');
+      await form.submit.click();
+      await told(`${reason} Inget skickades.`);
+      await form.open();
+      assert.equal(await form.prompt.inputValue(), 'Synthetic assignment');
+      await form.cancel.click();
 
-    await page
-      .getByRole('checkbox', { name: 'Markera Synthetic first task' })
-      .check();
-    await page.locator('#message').fill('Synthetic message');
-    await page.locator('#send').click();
-    await told('Telefonen var låst. Inget skickades.');
-    await page.getByLabel('Gruppnamn', { exact: true }).fill('Synthetic');
-    await page.getByLabel('Gruppnamn', { exact: true }).press('Enter');
-    await told('Telefonen var låst. Inget ändrades.');
+      await page.locator('#message').fill('Synthetic message');
+      await page.locator('#send').click();
+      await told(`${reason} Inget skickades.`);
+      await page.getByLabel('Gruppnamn', { exact: true }).fill('Synthetic');
+      await page.getByLabel('Gruppnamn', { exact: true }).press('Enter');
+      await told(`${reason} Inget ändrades.`);
+    }
   } finally {
     await fixture.close();
   }

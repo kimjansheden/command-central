@@ -196,12 +196,10 @@ function mergeFamilies(
   request: Extract<FamilyRequest, { action: 'merge-groups' }>,
 ): CentralGroup[] {
   const ids = new Set(request.ids);
-  if (
-    ids.size < 2 ||
-    !ids.has(request.targetId) ||
-    [...ids].some((id) => !groups.some((group) => group.id === id))
-  )
-    throw new Error('Select existing families and a destination');
+  if (ids.size < 2 || !ids.has(request.targetId))
+    throw new Error('Select families and a destination among them');
+  if ([...ids].some((id) => !groups.some((group) => group.id === id)))
+    throw familyNotFound();
   const members = groups
     .filter((group) => ids.has(group.id))
     .flatMap((group) => group.chatKeys);

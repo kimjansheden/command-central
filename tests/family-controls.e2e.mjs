@@ -590,6 +590,84 @@ test('Ta bort asks before it removes every selected family and leaves nothing se
   }
 });
 
+test('one click on a family, a checkbox or Läs takes effect while Ta bort asks', async () => {
+  const fixture = await openFixture();
+  try {
+    const page = await fixture.browser.newPage();
+    page.setDefaultTimeout(10000);
+    await page.goto(fixture.url);
+    await ready(page);
+    await createFamily(page, 'Del A');
+    await createFamily(page, 'Del B', 'Synthetic first task');
+    await familyButton(page, 'Del A').click();
+    const remove = page.locator('#delete-group');
+    const ask = async () => {
+      await remove.click();
+      assert.equal(await remove.textContent(), 'Bekräfta');
+    };
+
+    await ask();
+    await familyButton(page, 'Del B').click();
+    assert.equal(
+      await familyButton(page, 'Del B').getAttribute('aria-pressed'),
+      'true',
+    );
+    assert.equal(await remove.textContent(), 'Ta bort');
+
+    const checkbox = page.getByRole('checkbox', {
+      name: 'Markera Synthetic first task',
+      exact: true,
+    });
+    const checked = await checkbox.isChecked();
+    await ask();
+    await checkbox.click();
+    assert.equal(await checkbox.isChecked(), !checked);
+    assert.equal(await remove.textContent(), 'Ta bort');
+
+    await ask();
+    await page
+      .getByRole('button', { name: 'Läs Synthetic first task', exact: true })
+      .click();
+    assert.equal(await page.locator('#reader[open]').count(), 1);
+    assert.equal(await remove.textContent(), 'Ta bort');
+    assert.equal(fixture.data.groups.length, 2);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('a double click on Ta bort and a held Enter only ask, and the next press removes', async () => {
+  const fixture = await openFixture();
+  const removals = () =>
+    fixture.commands.filter((request) => request.action === 'delete-groups')
+      .length;
+  try {
+    const page = await fixture.browser.newPage();
+    page.setDefaultTimeout(10000);
+    await page.goto(fixture.url);
+    await ready(page);
+    await createFamily(page, 'Del A');
+    const remove = page.locator('#delete-group');
+    await remove.dblclick();
+    assert.equal(await remove.textContent(), 'Bekräfta');
+
+    // Leaving the button with the keyboard and coming back starts over.
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
+    assert.equal(await remove.textContent(), 'Ta bort');
+    for (let n = 0; n < 4; n++) await page.keyboard.down('Enter');
+    await page.keyboard.up('Enter');
+    assert.equal(await remove.textContent(), 'Bekräfta');
+    assert.equal(removals(), 0);
+
+    await page.keyboard.press('Enter');
+    await familyButton(page, 'Del A').waitFor({ state: 'detached' });
+    assert.equal(removals(), 1);
+  } finally {
+    await fixture.close();
+  }
+});
+
 test('adding to a family waits for a chosen family, and a search hit offers it in few words', async () => {
   const fixture = await openFixture();
   try {

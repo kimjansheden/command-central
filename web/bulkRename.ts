@@ -161,6 +161,8 @@ async function saveNames(
   control<HTMLFieldSetElement>('#rename-controls').disabled = true;
   control<HTMLButtonElement>('#close-rename').disabled = true;
   view.busy = true;
+  // The last action's result makes way for this one's.
+  view.notice = '';
   const status = control('#rename-status');
   status.textContent = 'Sparar namnen i providerapparna…';
   try {

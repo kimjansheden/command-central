@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { orderFamilies, reorderFamilies } from './familyOrder';
+import { Refused } from './refused';
 import type { Chat, Group } from '../types';
 
 const groups: Group[] = [
@@ -44,6 +45,14 @@ it('keeps pins first for either direction and validates complete manual permutat
     'a',
     'z',
   ]);
-  expect(() => reorderFamilies(groups, ['z', 'a'])).toThrow('Refresh');
-  expect(() => reorderFamilies(groups, ['z', 'a', 'a'])).toThrow('Refresh');
+  for (const incomplete of [
+    ['z', 'a'],
+    ['z', 'a', 'a'],
+  ]) {
+    const reorder = () => reorderFamilies(groups, incomplete);
+    expect(reorder).toThrow(Refused);
+    expect(reorder).toThrow(
+      'Familjerna har ändrats sedan listan lästes. Läs om listan och ordna dem igen.',
+    );
+  }
 });

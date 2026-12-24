@@ -1,4 +1,5 @@
 import type { Chat, FamilySort, Group } from '../types';
+import { Refused } from './refused';
 
 /** Pins are always first. Ties preserve the stored manual order in every mode. Activity uses the latest member chat. */
 export function orderFamilies(
@@ -41,6 +42,8 @@ export function reorderFamilies(groups: Group[], ids: string[]): Group[] {
     new Set(ids).size !== ids.length ||
     ids.some((id) => !index.has(id))
   )
-    throw new Error('Refresh the family list before reordering');
+    throw new Refused(
+      'Familjerna har ändrats sedan listan lästes. Läs om listan och ordna dem igen.',
+    );
   return ids.map((id) => index.get(id)!);
 }

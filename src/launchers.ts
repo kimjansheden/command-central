@@ -11,6 +11,7 @@ import { writeCentralJson } from './storage';
 import { DaybreakOutcome, daybreakArguments, daybreakNote } from './daybreak';
 import { centralLabel } from './model';
 import { geminiRuntime, geminiWorkingCommand } from './geminiRuntime';
+import { Refused } from './refused';
 import { startFolder } from './startFolders';
 
 type CreateRequest = Extract<CentralRequest, { action: 'create-chat' }>;
@@ -340,9 +341,13 @@ export async function createProviderChat(
   const file = `launch-${requested.requestId}.json`;
   const request = { ...requested, folder: await startFolder(requested.folder) };
   if (request.provider === 'gemini' && !config.geminiCommand)
-    throw new Error('Configure geminiCommand');
+    throw new Refused(
+      'Gemini kan inte startas från den här datorn: geminiCommand saknas i konfigurationen. Ingen chatt startades.',
+    );
   if (request.provider !== 'gemini' && !config.skillsRoot)
-    throw new Error('Configure skillsRoot');
+    throw new Refused(
+      'Claude och Codex kan inte startas från den här datorn: skillsRoot saknas i konfigurationen. Ingen chatt startades.',
+    );
   await auditCentralMessage(config, request.prompt);
   const record: CreatedChat = {
     requestId: request.requestId,

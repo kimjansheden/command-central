@@ -8,6 +8,7 @@ import {
   changeFamilies,
   readFamilyPreferences,
 } from './families';
+import { Refused } from './refused';
 
 let config: CentralConfig;
 const first = 'codex:10000000-0000-4000-8000-000000000001';
@@ -88,17 +89,31 @@ it('moves on create and replacement, then merges every member into one destinati
   ).toEqual([]);
 });
 
-it('rejects missing merge targets and corrupt partitions without replacing saved data', async () => {
+it('refuses to merge or reorder families of which one is gone, and says so', async () => {
+  const saved = await readFamilies(config, [
+    { id: 'one', name: 'First', chatKeys: [first] },
+    { id: 'two', name: 'Second', chatKeys: [second] },
+  ]);
+  const ids = ['one', 'two', 'gone'];
+  const merge = changeFamilies(config, {
+    action: 'merge-groups',
+    ids,
+    targetId: 'one',
+  });
+  await expect(merge).rejects.toThrow(Refused);
+  await expect(merge).rejects.toThrow(
+    'Familjen finns inte längre. Läs om listan och försök igen.',
+  );
+  const reorder = changeFamilies(config, { action: 'reorder-families', ids });
+  await expect(reorder).rejects.toThrow(Refused);
+  await expect(reorder).rejects.toThrow('Familjerna har ändrats');
+  expect(await readFamilies(config, [])).toEqual(saved);
+});
+
+it('rejects corrupt partitions without replacing saved data', async () => {
   const groups = await readFamilies(config, [
     { id: 'one', name: 'First', chatKeys: [first] },
   ]);
-  await expect(
-    changeFamilies(config, {
-      action: 'merge-groups',
-      ids: ['one', 'missing'],
-      targetId: 'one',
-    }),
-  ).rejects.toThrow();
   const file = path.join(config.dataDir, 'families.json');
   const corrupt = JSON.stringify({
     version: 1,

@@ -259,6 +259,51 @@ test('bulk archive hides completed chats and offers no restore or archive view',
   }
 });
 
+test('a rename and an archive take away what an earlier action said', async () => {
+  const fixture = await openFixture();
+  try {
+    const page = await openRename(fixture);
+    page.setDefaultTimeout(10000);
+    await page.route('**/api/action', (route) =>
+      route.request().postDataJSON().action === 'save-group'
+        ? route.abort()
+        : route.fallback(),
+    );
+    const notice = page.locator('#notice');
+    const failEarlierAction = async () => {
+      await page.locator('#group-name').fill('Synthetic family');
+      await page.locator('#create-group').click();
+      await notice
+        .getByText(
+          'Begäran kunde inte bekräftas. Uppdatera för att läsa aktuell status.',
+          { exact: true },
+        )
+        .waitFor();
+    };
+    await page.locator('#close-rename').click();
+    await failEarlierAction();
+    await page.locator('#bulk-rename').click();
+    await page.locator('#rename-work-item').selectOption('67890');
+    await page.locator('#apply-rename').click();
+    await page.locator('#undo-rename:enabled').waitFor();
+    await page.locator('#close-rename').click();
+    assert.equal(await notice.textContent(), '');
+    assert.equal(await notice.isVisible(), false);
+
+    await failEarlierAction();
+    await page.locator('#bulk-archive').click();
+    await page.locator('#apply-lifecycle').click();
+    await page
+      .locator('#lifecycle-status', { hasText: '2 klara av 2.' })
+      .waitFor();
+    await page.locator('#close-lifecycle').click();
+    assert.equal(await notice.textContent(), '');
+    assert.equal(await notice.isVisible(), false);
+  } finally {
+    await fixture.close();
+  }
+});
+
 test('archive progress arrives before completion and archived chats stay hidden through overview, search and reload', async () => {
   const fixture = await openFixture();
   const release = Promise.withResolvers();

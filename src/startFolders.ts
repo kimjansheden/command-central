@@ -86,7 +86,8 @@ export async function requireCodexProject(
 export async function startFolder(folder: string): Promise<string> {
   if (!(await isFolder(folder)))
     throw new Refused(`Projektmappen finns inte på datorn: ${folder}`);
-  const spelled = await realpath(folder);
+  // One that cannot be looked up is used as written.
+  const spelled = await realpath(folder).catch(() => folder);
   // A link leads to another folder, which is not the one that was chosen.
   return normalizePath(spelled) === normalizePath(folder) ? spelled : folder;
 }

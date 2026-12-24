@@ -320,6 +320,63 @@ it('keeps snapshots available while an independent provider catalog read is pend
   }
 });
 
+it('shares one list read among those who wait behind an action, and shows what each later action changed', async () => {
+  let changes = 0;
+  let held = Promise.resolve();
+  let release = () => {};
+  const hold = () => {
+    held = new Promise((resolve) => {
+      release = resolve;
+    });
+  };
+  execute.mockImplementation(async ({ action }: { action: string }) => {
+    const seen = changes;
+    await held;
+    if (action === 'snapshot') return { changes: seen };
+    changes += 1;
+    return { ok: true };
+  });
+  let received = 0;
+  running.server.on('request', () => (received += 1));
+  /** Sends a request and returns once it has its place in the server's queue. */
+  const queue = async (path: string, init?: RequestInit) => {
+    const before = received;
+    const answer = fetch(`${running.url}${path}`, init).then(
+      (response) => response.json() as Promise<unknown>,
+    );
+    await vi.waitFor(() => expect(received).toBeGreaterThan(before));
+    await fetch(`${running.url}/api/health`);
+    return { answer };
+  };
+  const read = () => queue('/api/snapshot');
+  const change = () =>
+    queue('/api/action', {
+      method: 'POST',
+      headers: { Origin: running.url, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'delete-group', id: 'synthetic' }),
+    });
+
+  hold();
+  await change();
+  const waiting = [await read(), await read(), await read()];
+  release();
+  for (const { answer } of waiting)
+    expect(await answer).toMatchObject({ changes: 1 });
+  expect(execute.mock.calls.map(([request]) => request as unknown)).toEqual([
+    { action: 'delete-group', id: 'synthetic' },
+    { action: 'snapshot' },
+  ]);
+
+  // A read that has begun cannot tell of the action behind it.
+  hold();
+  const begun = await read();
+  await change();
+  const later = await read();
+  release();
+  expect(await begun.answer).toMatchObject({ changes: 1 });
+  expect(await later.answer).toMatchObject({ changes: 2 });
+});
+
 it('reads a conversation page while a snapshot read is still pending', async () => {
   let release = () => {};
   const held = new Promise((resolve) => {

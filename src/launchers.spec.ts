@@ -105,6 +105,27 @@ it('refuses a folder that does not exist before anything is recorded', async () 
 });
 
 it.each([
+  ['claude', 'skillsRoot'],
+  ['codex', 'skillsRoot'],
+  ['gemini', 'geminiCommand'],
+] as const)(
+  'refuses to start %s without %s, says so and records nothing',
+  async (provider, setting) => {
+    const start = createProviderChat(
+      { ...config, [setting]: undefined },
+      { ...request, provider },
+      run,
+    );
+    await expect(start).rejects.toThrow(Refused);
+    await expect(start).rejects.toThrow(
+      `${setting} saknas i konfigurationen. Ingen chatt startades.`,
+    );
+    expect(run).not.toHaveBeenCalled();
+    expect(await readdir(config.dataDir)).toEqual([]);
+  },
+);
+
+it.each([
   [true, 'on', 'applied', undefined],
   [false, 'off', 'not-applied', 'Codex använde inte chattens Daybreak-val.'],
   [undefined, undefined, undefined, undefined],

@@ -3,7 +3,12 @@ import { wireOrders } from './orders';
 import { wireBackToTop, wireRegisterPathCopy } from './pageTools';
 import { initialView, isSnapshot, mergeSnapshot } from '../shared/view';
 import { control } from './dom';
-import { renderDashboard, selectedFamilyIds, type BrowserView } from './render';
+import {
+  renderDashboard,
+  renderDeleteFamilies,
+  selectedFamilyIds,
+  type BrowserView,
+} from './render';
 import { filteredChats } from './chatFilter';
 import { wireFamilyGestures } from './families';
 import { wireChatCreation, type ActionResult } from './newChat';
@@ -28,12 +33,7 @@ import { wireChatOpening } from './openChat';
 import { wireChatCopying } from './copyChat';
 import { wireBulkRename } from './bulkRename';
 import { renderBulkActions, wireBulkLifecycle } from './bulkLifecycle';
-import {
-  PHONE_WAS_LOCKED,
-  PhoneLocked,
-  phoneRefused,
-  wirePhoneAccess,
-} from './phoneAccess';
+import { entranceRefusal, PhoneRefused, wirePhoneAccess } from './phoneAccess';
 import { wireDeviceAccess } from './deviceAccess';
 import { wireAppUpdate } from './appUpdate';
 import { wireBackButton } from './backButton';
@@ -58,31 +58,44 @@ if (nativeBridge()) document.body.classList.add('remote');
 /** As in style.css, where the list becomes cards. */
 const PHONE_SCREEN = '(max-width: 720px), (max-height: 500px)';
 
+/** Said until the next refresh; the receipts keep the results. */
+const SENT = 'Resultatet per mottagare finns i leveranskvittona.';
 const REFRESH_FAILED =
   'Kunde inte uppdatera. Tidigare data behålls. Kontrollera att webbservern körs och försök igen.';
+/** The server reads the list between its actions, and one of them, such as another client's send, can take minutes. */
+const LIST_LATE =
+  'Datorn svarar, men listan kunde inte läsas. Datorn kan vara upptagen med en annan begäran. Sidan försöker igen av sig själv.';
+class ListLate extends Error {}
 const SELECTION_NOT_SAVED =
   'Markeringen finns kvar här men kunde inte sparas på servern. Försök markera igen när anslutningen fungerar.';
 
 /** Clears one failure once its cause is gone or tried again; what an action said stays to be read. */
-function takeBack(notice: string): void {
-  if (view.notice === notice) view.notice = '';
+function takeBack(...notices: string[]): void {
+  if (notices.includes(view.notice)) view.notice = '';
+}
+
+/** What the server says about itself, read whole at once: its own time limit runs out while the list is awaited. */
+async function readHealth(): Promise<object> {
+  const response = await api('api/health');
+  const health: unknown = response.ok ? await response.json() : null;
+  if (typeof health !== 'object' || health === null)
+    throw new Error('Health unavailable');
+  return health;
 }
 
 /** Reads the shared server state; polling never invokes a message action. */
 async function loadSnapshot(): Promise<void> {
-  const [response, location] = await Promise.all([
-    api('api/snapshot'),
-    api('api/health'),
+  const [response, health] = await Promise.all([
+    api('api/snapshot').catch(() => undefined),
+    readHealth(),
   ]);
-  if (!location.ok) throw new Error('Health unavailable');
-  const health: unknown = await location.json();
-  if (typeof health !== 'object' || health === null)
-    throw new Error('Health unavailable');
   // The phone's entrance does not reveal where the data lives on the computer.
   // Its layout applies before the phone is unlocked, behind the access dialog too.
   const remote = 'remote' in health && health.remote === true;
   document.body.classList.toggle('remote', remote);
-  if (phoneRefused(response)) throw new PhoneLocked();
+  if (!response) throw new ListLate();
+  const refusal = entranceRefusal(response);
+  if (refusal) throw new PhoneRefused(refusal);
   if (!response.ok) throw new Error('Snapshot failed');
   if (!remote) {
     if (
@@ -126,40 +139,40 @@ async function refresh(): Promise<void> {
     reading ||
     view.busy ||
     document.documentElement.dataset.interacting ||
-    document.querySelector(
-      '#create-dialog[open], #rename-dialog[open], #lifecycle-dialog[open]',
-    )
+    // Over an open form, only a refresh finds that the phone is let in again and closes the access dialog.
+    (!document.querySelector('#pair-dialog[open]') &&
+      document.querySelector(
+        '#create-dialog[open], #rename-dialog[open], #lifecycle-dialog[open]',
+      ))
   )
     return;
   reading = true;
   try {
     await loadSnapshot();
-    takeBack(REFRESH_FAILED);
+    takeBack(REFRESH_FAILED, LIST_LATE, SENT);
     phone.close();
     refreshReader(view);
     appUpdate.check();
   } catch (error) {
     view.online = false;
-    if (error instanceof PhoneLocked) {
-      takeBack(REFRESH_FAILED);
-      phone.show();
-    } else view.notice ||= REFRESH_FAILED;
+    takeBack(REFRESH_FAILED, LIST_LATE);
+    if (error instanceof PhoneRefused) phone.show();
+    else view.notice ||= error instanceof ListLate ? LIST_LATE : REFRESH_FAILED;
   } finally {
     reading = false;
     render();
   }
 }
 
-/** What a locked phone's action left undone. */
-function notDone(action: Request['action']): string {
-  if (action === 'send') return 'Inget skickades.';
-  if (action === 'create-chat') return 'Chatten startades inte.';
-  return 'Inget ändrades.';
-}
+/** What came of an action that the phone's entrance refused. An earlier try at the same start may have gone through. */
+const notDone = (action: Request['action']) =>
+  ['send', 'create-chat'].includes(action)
+    ? 'Inget skickades.'
+    : 'Inget ändrades.';
 
 /**
  * Executes one explicit click without automatic retries; ambiguous delivery stays visible as uncertainty.
- * Says whether the server answered, and the state it gave a new chat.
+ * Says what became of it.
  */
 async function perform(
   request: Request,
@@ -180,9 +193,10 @@ async function perform(
       },
       body: JSON.stringify(request),
     });
-    if (phoneRefused(response)) {
-      result.answered = true;
-      view.notice = `${PHONE_WAS_LOCKED} ${notDone(request.action)}`;
+    const refusal = entranceRefusal(response);
+    if (refusal) {
+      result.refused = true;
+      view.notice = `${refusal} ${notDone(request.action)}`;
       phone.show();
       return result;
     }
@@ -231,7 +245,7 @@ async function perform(
     );
     view.notice =
       request.action === 'send'
-        ? 'Resultatet per mottagare finns i leveranskvittona.'
+        ? SENT
         : request.action === 'create-chat'
           ? outcome.state === 'created'
             ? `Chatten har skapats hos vald provider.${outcome.note ? ` ${outcome.note}` : ''}`
@@ -509,15 +523,21 @@ control<HTMLButtonElement>('#create-group').onclick = () => saveGroup(true);
 control<HTMLButtonElement>('#save-group').onclick = () => saveGroup(false);
 const deleteGroup = control<HTMLButtonElement>('#delete-group');
 /** The first press asks and the second deletes; leaving the button takes the question back. */
-deleteGroup.onclick = () => {
+deleteGroup.onclick = ({ detail }) => {
+  // The second half of a double click answers nothing.
+  if (view.confirmsDelete && detail > 1) return;
   view.confirmsDelete = !view.confirmsDelete;
-  if (view.confirmsDelete) render();
+  if (view.confirmsDelete) renderDeleteFamilies(view);
   else void act({ action: 'delete-groups', ids: selectedFamilyIds(view) });
 };
+// Nor does a held Enter.
+deleteGroup.onkeydown = (event) => {
+  if (event.repeat) event.preventDefault();
+};
 deleteGroup.onblur = () => {
-  if (!view.confirmsDelete) return;
   view.confirmsDelete = false;
-  render();
+  // Only the button: drawing the lists again would take away the row that is being pressed.
+  renderDeleteFamilies(view);
 };
 // This click is the only path to a send request. Enter in the textarea stays a newline.
 control<HTMLButtonElement>('#send').onclick = () => {

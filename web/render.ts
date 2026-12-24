@@ -79,7 +79,7 @@ export function renderDashboard(view: BrowserView): void {
 }
 
 /** Deleting asks twice: the button turns into its own confirmation, which names what goes. */
-function renderDeleteFamilies(view: BrowserView): void {
+export function renderDeleteFamilies(view: BrowserView): void {
   const ids = selectedFamilyIds(view);
   if (!ids.length) view.confirmsDelete = false;
   const button = control<HTMLButtonElement>('#delete-group');

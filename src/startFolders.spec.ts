@@ -8,7 +8,7 @@ import {
 } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   NormalizedPath,
   SourceReadResult,
@@ -20,6 +20,12 @@ import {
   startFolder,
 } from './startFolders';
 import { Refused } from './refused';
+
+// The disk answers unless a test says otherwise.
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const disk = await importOriginal<typeof import('node:fs/promises')>();
+  return { ...disk, realpath: vi.fn(disk.realpath) };
+});
 
 // All names and folders are invented.
 function codexResult(projects: Record<string, string[]>): SourceReadResult {
@@ -159,6 +165,11 @@ describe('startFolder', () => {
       expect(await startFolder(link)).toBe(link);
     },
   );
+
+  it('uses a folder as written when it exists but cannot be looked up', async () => {
+    vi.mocked(realpath).mockRejectedValueOnce(new Error('Synthetic failure'));
+    expect(await startFolder(temporary)).toBe(temporary);
+  });
 
   it('refuses a folder that is missing or is a file, by its path', async () => {
     const file = path.join(temporary, 'file.txt');

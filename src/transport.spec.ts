@@ -239,11 +239,12 @@ it('names the passages for which the audit stopped a message', async () => {
     stopped(
       'FAIL for audience="Synthetic":\n' +
         '  line 1 [first-rule] "first" in "the first passage"\n    Fix: advice\n' +
-        '  line 2 [second-rule] "second passage"\n    Fix: advice\n',
+        '  line 2 [second-rule] "second passage"\n    Fix: advice\n' +
+        '  line 3 [third-rule] "a \\"third\\" passage"\n    Fix: advice\n',
     ),
   ).rejects.toEqual(
     new Refused(
-      'Granskningen stoppade meddelandet för "first", "second passage". Skriv om det och försök igen. Inget skickades.',
+      'Granskningen stoppade meddelandet för "first", "second passage", "a \\"third\\" passage". Skriv om det och försök igen. Inget skickades.',
     ),
   );
   await expect(stopped('')).rejects.toThrow(

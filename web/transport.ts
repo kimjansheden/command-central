@@ -65,7 +65,10 @@ type ApiInit = {
   keepalive?: boolean;
 };
 
-/** A read is answered in seconds; a longer silence means that its answer was lost. */
+/**
+ * A read is answered in seconds, so a longer silence means that its answer was lost. Only the list can wait
+ * longer, behind another client's action; it is then asked for again.
+ */
 const READ_LIMIT_MS = 30_000;
 /** The server gives a provider's CLI 30 seconds to list its models, after up to 20 to find Gemini's in WSL. */
 const CATALOG_LIMIT_MS = 60_000;

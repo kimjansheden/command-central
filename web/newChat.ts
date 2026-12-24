@@ -48,9 +48,10 @@ function wireFolderPicker(): void {
 
 /**
  * Lists the folders a chat can start in for a phone, which has no folder dialog. Codex starts chats only
- * in its own saved projects, so the list follows the provider. Returns what an opened form runs.
+ * in its own saved projects, so the list follows the provider. Returns what an opened form runs, with
+ * whether its folder is to stay as it is.
  */
-function wirePhoneProjects(view: BrowserView): () => void {
+function wirePhoneProjects(view: BrowserView): (keepFolder: boolean) => void {
   const provider = control<HTMLSelectElement>('#new-provider');
   const projects = control<HTMLSelectElement>('#phone-project');
   const folder = control<HTMLInputElement>('#new-folder');
@@ -80,9 +81,9 @@ function wirePhoneProjects(view: BrowserView): () => void {
     showChosen();
   });
   provider.addEventListener('change', list);
-  return () => {
+  return (keepFolder) => {
     // The project the chat list is filtered on is the likely choice.
-    if (folder.value === fromFilter)
+    if (!keepFolder && folder.value === fromFilter)
       folder.value = fromFilter =
         view.snapshot?.projects?.find((project) =>
           [project.name, project.folder].includes(view.project),
@@ -107,8 +108,15 @@ const CHECKED_FIELDS: readonly [string, (text: string) => string][] = [
   ],
 ];
 
-/** Whether the server answered an action, and the state it gave a new chat. */
-export type ActionResult = { answered: boolean; state?: string };
+/** What became of an action. */
+export type ActionResult = {
+  /** The server answered it, so what it did is known. */
+  answered: boolean;
+  /** The phone's entrance refused it, which says nothing about an earlier try. */
+  refused?: boolean;
+  /** The state the server gave a new chat. */
+  state?: string;
+};
 
 type Creation = Extract<Request, { action: 'create-chat' }>;
 
@@ -135,9 +143,10 @@ export function wireChatCreation(
     control(selector).addEventListener('input', () => showProblem(''));
   control<HTMLButtonElement>('#new-chat').onclick = () => {
     showProblem('');
-    if (document.body.classList.contains('remote')) listProjects();
-    // A start that got no answer keeps its family, so that trying again is the same start.
-    if (unanswered?.prompt !== prompt.value.trim()) family.value = view.groupId;
+    // A start that got no answer keeps its folder and family, so that trying again is the same start.
+    const again = unanswered?.prompt === prompt.value.trim();
+    if (document.body.classList.contains('remote')) listProjects(again);
+    if (!again) family.value = view.groupId;
     // A view such as Utan familj is no family to choose.
     if (family.selectedIndex < 0) family.value = '';
     dialog.showModal();
@@ -176,8 +185,8 @@ export function wireChatCreation(
     if (unanswered && sameContent(unanswered, request))
       request.requestId = unanswered.requestId;
     dialog.close();
-    void perform(request).then(({ answered, state }) => {
-      unanswered = answered ? undefined : request;
+    void perform(request).then(({ answered, refused, state }) => {
+      if (!refused) unanswered = answered ? undefined : request;
       if (state !== 'created') return;
       if (title.value.trim() === (request.title ?? '')) title.value = '';
       if (prompt.value.trim() === request.prompt) prompt.value = '';

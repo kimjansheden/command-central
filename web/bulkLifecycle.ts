@@ -157,6 +157,8 @@ async function applyLifecycle(
 ): Promise<void> {
   if (saving) return;
   saving = view.busy = true;
+  // The last action's result makes way for this one's.
+  view.notice = '';
   control<HTMLButtonElement>('#apply-lifecycle').disabled = true;
   control<HTMLButtonElement>('#close-lifecycle').disabled = true;
   control<HTMLInputElement>('#lifecycle-confirm').disabled = true;

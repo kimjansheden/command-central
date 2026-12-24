@@ -20,14 +20,19 @@ import {
  * The pairing code never passes through a web page or a link.
  */
 
-/** The phone's entrance refused: the phone is not paired or not unlocked. */
-export class PhoneLocked extends Error {}
-/** What a refused action is told as; it is read when the phone has been unlocked again. */
-export const PHONE_WAS_LOCKED = 'Telefonen var låst.';
+/** The phone's entrance refused a call, for the reason in the message. */
+export class PhoneRefused extends Error {}
 
-/** Only the phone's entrance answers these, before it does anything: not paired, or not unlocked by a Titan. */
-export const phoneRefused = ({ status }: ApiResponse) =>
-  status === 401 || status === 423;
+/**
+ * Why the phone's entrance refused a call, before anything was done; empty when it did not. The user
+ * may read it after an unlock.
+ */
+export function entranceRefusal({ status }: ApiResponse): string {
+  if (status === 423) return 'Telefonen var låst.';
+  // Not paired, or signed at a time too far from the computer's: the access dialog says which.
+  if (status === 401) return 'Datorn godtog inte telefonens anrop.';
+  return '';
+}
 
 /** Opens the access dialog, once it is wired; for a refusal outside the page's own reads and actions. */
 export let showPhoneAccess: () => void = () => undefined;
@@ -330,7 +335,11 @@ export function wirePhoneAccess(onReady: () => void): {
 
   function show(): void {
     if (!dialog.open) {
+      // What an earlier opening ended with says nothing about this one.
       step = undefined;
+      title.textContent = 'Kontrollerar åtkomsten…';
+      hint.textContent = status.textContent = '';
+      showOnly();
       dialog.showModal();
     }
     if (!nativeBridge()) {

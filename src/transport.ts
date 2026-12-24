@@ -62,7 +62,8 @@ function auditRefusal(error: unknown): Refused {
       'Granskningen av meddelandet kunde inte köras. Inget skickades.',
       { cause: error },
     );
-  const quoted = [...String(stderr).matchAll(/\] (".*?")/g)]
+  // The script prints each passage as a JSON string, in which a quotation mark of its own is escaped.
+  const quoted = [...String(stderr).matchAll(/\] ("(?:[^"\\]|\\.)*")/g)]
     .map(([, passage]) => passage)
     .slice(0, 3);
   return new Refused(
