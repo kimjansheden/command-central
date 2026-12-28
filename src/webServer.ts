@@ -19,6 +19,7 @@ import { publishOperatorVerifier } from './transport';
 const INDEPENDENT_ACTIONS = new Set([
   'orders',
   'lifecycle-progress',
+  'provider-console',
   'provider-models',
   'provider-skills',
   'chat-settings',

@@ -1,3 +1,4 @@
+import { providerConsole } from './providerConsole';
 import { access, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type {
@@ -432,6 +433,15 @@ export async function dispatchCentral(
     return { ok: true };
   }
   if (request.action === 'search') return searchChats(config, request.query);
+  if (request.action === 'provider-console')
+    return providerConsole(config.skillsRoot, request).catch(
+      (error: unknown) => ({
+        error:
+          error instanceof Error && !('code' in error)
+            ? error.message
+            : 'Kontrollera installation och projektmapp.',
+      }),
+    );
   if (request.action === 'provider-models')
     return readProviderCatalog(config, request.provider, request.folder);
   if (request.action === 'provider-skills')

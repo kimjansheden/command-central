@@ -1,3 +1,4 @@
+import { updateProviderProjects } from './providerConsole';
 import type { Request } from '../types';
 import { wireOrders } from './orders';
 import { wireBackToTop, wireRegisterPathCopy } from './pageTools';
@@ -125,6 +126,7 @@ async function loadSnapshot(): Promise<void> {
   if (!isSnapshot(value)) throw new Error('Invalid snapshot');
   const firstRead = view.snapshot === null;
   view.snapshot = mergeSnapshot(view.snapshot, value);
+  updateProviderProjects(value.projects ?? []);
   if (firstRead) {
     restoreSelection(view);
     restoreSearchScope(view);

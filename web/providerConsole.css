@@ -1,0 +1,81 @@
+#provider-tools {
+  width: min(760px, 94vw);
+  max-height: 88vh;
+  overflow: auto;
+  background: #111c2c;
+  color: #edf4fc;
+  border: 1px solid #54647a;
+  border-radius: 16px;
+  padding: 20px;
+  box-shadow: 0 20px 70px #0006;
+  overflow-wrap: anywhere;
+}
+#provider-tools::backdrop {
+  background: #071226a6;
+}
+#provider-tools header,
+#provider-tools section {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 10px 0;
+}
+#provider-tools header {
+  justify-content: space-between;
+  font-size: 1.2rem;
+}
+#provider-tools label {
+  display: grid;
+  gap: 5px;
+  margin: 12px 0;
+  color: #b9c9e2;
+}
+#provider-tools :is(input, textarea, select, button) {
+  border: 1px solid #485d78;
+  border-radius: 7px;
+  padding: 9px;
+  color: #edf4fc;
+  background: #1a293e;
+  max-width: 100%;
+  min-width: 0;
+  font: inherit;
+  white-space: normal;
+}
+#provider-tools :is(input, textarea) {
+  background: #0d1624;
+}
+#provider-tools button:is(:hover, :focus-visible),
+#provider-tools [data-send] {
+  background: #14665e;
+}
+#provider-tools button:disabled {
+  opacity: 0.55;
+}
+#provider-tools [data-runs],
+#provider-tools [data-log] {
+  max-height: 32vh;
+  overflow: auto;
+}
+#provider-tools article,
+#provider-tools details {
+  padding: 10px;
+  background: #1a293e;
+  margin: 6px 0;
+  border-radius: 7px;
+}
+#provider-tools article strong {
+  display: block;
+  margin-bottom: 6px;
+}
+#provider-tools summary {
+  cursor: pointer;
+}
+#provider-tools pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: #ddf6f1;
+}
+#provider-tools [data-status] {
+  color: #a1e2d9;
+}
