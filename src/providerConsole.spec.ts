@@ -4,7 +4,13 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
-import { consoleRequest, parseReply, providerConsole } from './providerConsole';
+import {
+  nativeCatalog,
+  resumeArgs,
+  consoleRequest,
+  parseReply,
+  providerConsole,
+} from './providerConsole';
 import { CentralRequestSchema } from './config';
 
 describe('agent controls', () => {
@@ -13,6 +19,29 @@ describe('agent controls', () => {
     provider: 'kimi',
     operation: 'list',
   } as const;
+  it('selects a native transcript and builds an exact terminal resume', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'history-'));
+    try {
+      const folder = path.join(root, '.gemini/antigravity-cli/conversations');
+      await mkdir(folder, { recursive: true });
+      const id = randomUUID();
+      await writeFile(path.join(folder, id + '.db'), '');
+      await writeFile(path.join(folder, 'settings.db'), '');
+      expect(
+        (await nativeCatalog('antigravity', root)).map((row) => row.session),
+      ).toEqual([id]);
+      for (const [provider, flag] of [
+        ['antigravity', '--conversation'],
+        ['muse', 'resume'],
+        ['grok', '--resume'],
+        ['kimi', '--session'],
+      ] as const)
+        expect(resumeArgs(provider, id)).toEqual([flag, id]);
+      expect(() => resumeArgs('grok', '--help')).toThrow();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
   it('accepts only fixed providers and exact identifiers', () => {
     for (const provider of ['kimi', 'grok', 'muse', 'antigravity'])
       expect(
