@@ -376,7 +376,7 @@ Open **Agentverktyg** on the computer to control Google Antigravity, Kimi Code, 
 
 For managed turns set `skillsRoot` to a directory containing the optional `agent-channel-bridge` provider adapter and `agent-chat-follow` scripts. These use the existing CLI accounts. Install Python on the server's PATH for history and follow. Choose **Ny session** or supply the complete ID of an idle session. **Skicka** starts a background turn and **Begär ACK** checks an exact, unique reply. Both can consume quota. **Stoppa uppdrag** targets only a process tree started by this server. Closing the panel leaves the work running. Process controls last until the server restarts. Check history before retrying an unconfirmed turn.
 
-**Läs historik** and **Sök** return up to 250 excerpts from local transcripts. The same turn may appear in multiple sources. **Följ** reads new messages incrementally while the panel is open. The project and session ID determine the target. Opening a desktop app does not attach to its active chat. Sessions that only exist online are outside the local transcript index. These controls are separate from the main family list and are unavailable on the phone.
+**Läs historik** and **Sök** return up to 250 excerpts from local transcripts. The same turn may appear in multiple sources. **Följ** reads new messages incrementally while the panel is open. Consecutive bridge fragments from the same assistant share one expandable message. The project and session ID determine the target. Opening a desktop app does not attach to its active chat. Sessions that only exist online are outside the local transcript index. These controls are separate from the main family list and are unavailable on the phone.
 
 ## Electron app
 
