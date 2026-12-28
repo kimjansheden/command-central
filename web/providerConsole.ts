@@ -116,6 +116,28 @@ function wire(button: HTMLButtonElement) {
     if (!data || session.value.trim() !== id) return;
     if (!live) log.replaceChildren();
     for (const entry of data.entries ?? []) {
+      const stream =
+        !search &&
+        entry.role === 'assistant' &&
+        (entry.source === 'Bridge' || /[\\/]bridge[\\/]/.test(entry.source))
+          ? entry.session + '|' + entry.source
+          : '';
+      const previous = log.lastElementChild;
+      if (
+        stream &&
+        previous instanceof HTMLDetailsElement &&
+        previous.dataset.stream === stream
+      ) {
+        const body = previous.querySelector('pre')!;
+        body.append(entry.text);
+        previous.querySelector('summary')!.textContent =
+          entry.role +
+          ' · ' +
+          entry.session +
+          ' · ' +
+          (body.textContent ?? '').slice(0, 70);
+        continue;
+      }
       const item = document.createElement('details'),
         head = document.createElement('summary'),
         text = document.createElement('pre');
@@ -125,6 +147,8 @@ function wire(button: HTMLButtonElement) {
       const use = document.createElement('button');
       use.textContent = 'Välj session';
       use.onclick = () => select(entry.session);
+      item.dataset.stream = stream;
+      if (live) item.open = true;
       item.append(head, text, entry.source, use);
       log.append(item);
     }
