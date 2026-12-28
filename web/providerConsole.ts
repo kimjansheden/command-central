@@ -15,7 +15,7 @@ type Result = {
   desktop?: boolean;
   ide?: boolean;
   ready?: boolean;
-  sessions?: { session: string }[];
+  sessions?: { session: string; time: number }[];
   runs?: Run[];
   entries?: { session: string; role: string; text: string; source: string }[];
 };
@@ -44,7 +44,7 @@ function wire(button: HTMLButtonElement) {
     '<section><button data-desktop>Öppna app</button><button data-ide>Öppna IDE</button><button data-terminal>Öppna CLI</button><button data-version>Kontrollera CLI</button></section>' +
     '<label>Arbetsmapp för CLI<input data-folder list="provider-folders" placeholder="Absolut sökväg"></label><datalist id="provider-folders"></datalist>' +
     '<label>Session<input data-session list="provider-sessions" placeholder="Lämna tomt för en ny CLI-chatt"></label><datalist id="provider-sessions"></datalist>' +
-    '<section><button data-new>Ny session</button><button data-read>Läs historik</button><button data-live>Följ</button></section>' +
+    '<section><button data-catalog>Lokala sessioner</button><button data-new>Ny session</button><button data-read>Läs historik</button><button data-live>Följ</button></section>' +
     '<label>Uppdrag<textarea data-text rows="3" placeholder="Körs i vald projektmapp med klientens egna inställningar"></textarea></label>' +
     '<section><button data-send>Skicka</button><button data-ack>Begär ACK</button><button data-refresh>Uppdatera</button></section>' +
     '<p data-status role="status"></p><div data-runs></div>' +
@@ -221,11 +221,38 @@ function wire(button: HTMLButtonElement) {
     control(name === 'versions' ? 'version' : name, async () => {
       const data = await call(
         name,
-        name === 'terminal' ? { folder: folder.value.trim() } : {},
+        name === 'versions'
+          ? {}
+          : {
+              folder: folder.value.trim(),
+              ...(name === 'terminal' && session.value.trim()
+                ? { session: session.value.trim() }
+                : {}),
+            },
       );
       if (data) show(data.version ?? 'Startbegäran skickad.');
     });
   }
+  control('catalog', async () => {
+    following = false;
+    get('live').textContent = 'Följ';
+    const result = await call('catalog');
+    if (!result) return;
+    log.replaceChildren();
+    for (const item of result.sessions ?? []) {
+      const use = document.createElement('button');
+      use.textContent =
+        new Date(item.time).toLocaleString('sv-SE') + ' · ' + item.session;
+      use.onclick = () => {
+        select(item.session);
+        safely(() => read());
+      };
+      log.append(use);
+    }
+    if (!log.childElementCount)
+      log.textContent = 'Inga lokala sessioner hittades.';
+    log.scrollIntoView({ block: 'nearest' });
+  });
   control('send', () => send(false));
   control('ack', () => send(true));
   control('refresh', refresh);

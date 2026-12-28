@@ -1,6 +1,6 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
-import { readdir, stat } from 'node:fs/promises';
+import { glob, readdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -16,6 +16,7 @@ export const consoleRequest = z
     provider: z.enum(providers),
     operation: z.enum([
       'list',
+      'catalog',
       'desktop',
       'ide',
       'terminal',
@@ -184,6 +185,62 @@ function journal(provider: Provider) {
     provider,
   );
 }
+export function resumeArgs(provider: Provider, id?: string) {
+  if (!id) return [];
+  if (!session.test(id) || (provider !== 'kimi' && id.startsWith('session_')))
+    throw Error('Fel sessions-ID');
+  return [
+    {
+      antigravity: '--conversation',
+      kimi: '--session',
+      grok: '--resume',
+      muse: 'resume',
+    }[provider],
+    id,
+  ];
+}
+
+export async function nativeCatalog(provider: Provider, home = homedir()) {
+  const stores: Record<Provider, [string, string][]> = {
+    antigravity: ['antigravity', 'antigravity-cli', 'antigravity-ide'].map(
+      (name) => [path.join(home, '.gemini', name), 'conversations/*.db'],
+    ),
+    kimi: [
+      [
+        process.env.KIMI_CODE_HOME || path.join(home, '.kimi-code'),
+        'sessions/*/*/agents/main/wire.jsonl',
+      ],
+    ],
+    grok: [
+      [
+        process.env.GROK_HOME || path.join(home, '.grok'),
+        'sessions/*/*/chat_history.jsonl',
+      ],
+    ],
+    muse: [
+      [path.join(home, '.local/share/muse'), 'sessions/*/*/*/*/session.jsonl'],
+    ],
+  };
+  const results = new Map<string, number>();
+  for (const [cwd, pattern] of stores[provider]) {
+    if (!existsSync(cwd)) continue;
+    for await (const file of glob(pattern, { cwd })) {
+      const parts = file.split(path.sep);
+      const id =
+        provider === 'antigravity'
+          ? path.basename(file, '.db')
+          : parts.at(provider === 'kimi' ? -4 : -2);
+      if (!id || !session.test(id)) continue;
+      const info = await stat(path.join(cwd, file)).catch(() => null);
+      if (info?.isFile())
+        results.set(id, Math.max(results.get(id) ?? 0, info.mtimeMs));
+    }
+  }
+  return [...results]
+    .map(([session, time]) => ({ session, time }))
+    .sort((a, b) => b.time - a.time);
+}
+
 async function list(provider: Provider, ready: boolean) {
   const directory = journal(provider);
   const files = await readdir(directory).catch(() => [] as string[]);
@@ -317,6 +374,8 @@ export async function providerConsole(root: string | undefined, r: Request) {
     existsSync(path.join(path.dirname(bridge), 'provider_turn.mjs')) &&
     existsSync(bridge);
   const provider = r.provider;
+  if (r.operation === 'catalog')
+    return { sessions: await nativeCatalog(provider) };
   if (r.operation === 'list') return list(provider, ready);
   if (r.operation === 'versions') {
     const [bin, ...args] = cli(provider);
@@ -331,13 +390,33 @@ export async function providerConsole(root: string | undefined, r: Request) {
       return launch('explorer.exe', ['https://muse.ai/']);
     const app = desktopPath(provider, r.operation === 'ide');
     if (!existsSync(app)) throw Error('Skrivbordsappen saknas');
-    return launch(app, []);
+    const project =
+      r.folder && (provider === 'grok' || r.operation === 'ide')
+        ? await startFolder(r.folder)
+        : undefined;
+    return launch(app, project ? [project] : []);
   }
   if (r.operation === 'terminal') {
+    if (
+      r.session &&
+      [...runs.values()].some(
+        (t) => t.provider === provider && t.session === r.session && t.child,
+      )
+    )
+      throw Error('Sessionen arbetar redan');
     const [bin, ...args] = cli(provider);
     return launch(
       'wt.exe',
-      ['-w', 'new', 'new-tab', '-d', '.', bin!, ...args],
+      [
+        '-w',
+        'new',
+        'new-tab',
+        '-d',
+        '.',
+        bin!,
+        ...args,
+        ...resumeArgs(provider, r.session),
+      ],
       await startFolder(r.folder ?? ''),
     );
   }
