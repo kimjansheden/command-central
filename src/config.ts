@@ -1,3 +1,4 @@
+import { consoleRequest } from './providerConsole';
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -185,6 +186,7 @@ const SettingsChoice = {
 };
 
 export const CentralRequestSchema = z.discriminatedUnion('action', [
+  consoleRequest,
   z.object({ action: z.literal('orders'), command: OrderCommand }),
   z.object({ action: z.literal('snapshot') }),
   z.object({ action: z.literal('lifecycle-progress'), requestId: z.uuid() }),
@@ -353,6 +355,7 @@ export type CentralStateRequest = Exclude<
   CentralRequest,
   {
     action:
+      | 'provider-console'
       | 'provider-models'
       | 'provider-skills'
       | 'chat-settings'
