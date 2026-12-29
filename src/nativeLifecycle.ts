@@ -1,3 +1,4 @@
+import { extraSource } from '../shared/extraSources';
 import { lstat, readFile, realpath, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -188,6 +189,7 @@ export async function manageNativeChat(
   chat: Chat,
   operation: LifecycleOperation,
 ): Promise<NativeLifecycleStatus> {
+  if (extraSource(chat.source)) return 'unsupported';
   if (chat.status === 'working')
     throw new Error('Wait for the active turn to finish');
   if (chat.source === 'codex') return manageCodex(config, chat, operation);

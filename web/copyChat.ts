@@ -6,8 +6,9 @@ import { text } from './dom';
 export function chatCopyButton(chat: Chat): HTMLButtonElement | null {
   if (chat.source === 'gemini') return null;
   const claude = chatProvider(chat.source) === 'claude';
-  const value = claude ? chat.cliSessionId : chat.href;
-  const label = claude ? 'Kopiera id' : 'Kopiera länk';
+  const extra = !claude && chat.source !== 'codex';
+  const value = extra ? chat.nativeId : claude ? chat.cliSessionId : chat.href;
+  const label = claude || extra ? 'Kopiera id' : 'Kopiera länk';
   const button = text('button', label);
   button.type = 'button';
   button.className = 'copy-chat';

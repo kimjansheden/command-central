@@ -1,3 +1,5 @@
+import { extraPage } from './providerSessions';
+import { extraSource } from '../shared/extraSources';
 import path from 'node:path';
 import type {
   ChatSource,
@@ -156,6 +158,8 @@ export async function readCentralConversation(
     chatKey.slice(0, chatKey.indexOf(':')),
     chatKey.slice(chatKey.indexOf(':') + 1),
   ];
+  if (config.providerHome && extraSource(source))
+    return extraPage(config.providerHome, source, nativeId, cursor);
   if (source === 'codex')
     return readCodexConversation(
       {

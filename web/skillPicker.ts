@@ -17,6 +17,11 @@ const PREFIX: Record<Provider, string> = {
   claude: '/',
   codex: '$',
   gemini: '/',
+  grok: '/',
+  'grok-bot': '/',
+  antigravity: '/',
+  kimi: '/',
+  muse: '/',
 };
 
 const lists = new Map<Provider, Promise<Skill[]>>();

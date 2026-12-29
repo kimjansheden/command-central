@@ -1,3 +1,4 @@
+import { extraSource } from '../shared/extraSources';
 import { usageSummary } from './threadUsage';
 import type { Chat, Group, Snapshot, View } from '../types';
 import { control, text } from './dom';
@@ -355,6 +356,17 @@ function searchPreview(view: BrowserView, key: string): HTMLElement[] {
 }
 
 /** Keeps opening a provider and saving family membership as distinct, explicitly labelled actions. */
+function sessionButton(chat: Chat) {
+  const button = text('button', 'Agentverktyg');
+  button.type = 'button';
+  button.className = 'open';
+  button.setAttribute('aria-label', 'Agentverktyg för ' + chat.title);
+  button.onclick = () =>
+    document
+      .querySelector('#provider-console')
+      ?.dispatchEvent(new CustomEvent('provider-session', { detail: chat }));
+  return button;
+}
 function chatActions(view: BrowserView, chat: Chat): HTMLTableCellElement {
   const action = text('td', '');
   const copy = chatCopyButton(chat);
@@ -371,7 +383,12 @@ function chatActions(view: BrowserView, chat: Chat): HTMLTableCellElement {
   action.append(read);
   if (opensInReader(chat.source)) open.dataset.action = 'read';
   else renderOpenButton(open, chat, view);
-  action.append(open);
+  action.append(
+    extraSource(chat.source) &&
+      !document.querySelector<HTMLButtonElement>('#provider-console')?.hidden
+      ? sessionButton(chat)
+      : open,
+  );
   const family = view.snapshot?.groups.find(
     (group) => group.id === view.groupId,
   );

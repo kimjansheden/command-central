@@ -210,7 +210,7 @@ export function resumeArgs(provider: Provider, id?: string) {
   ];
 }
 
-export async function nativeCatalog(provider: Provider, home = homedir()) {
+export async function providerFiles(provider: Provider, home = homedir()) {
   const stores: Record<Provider, [string, string][]> = {
     antigravity: ['antigravity', 'antigravity-cli', 'antigravity-ide'].map(
       (name) => [path.join(home, '.gemini', name), 'conversations/*.db'],
@@ -237,25 +237,45 @@ export async function nativeCatalog(provider: Provider, home = homedir()) {
       [path.join(home, '.local/share/muse'), 'sessions/*/*/*/*/session.jsonl'],
     ],
   };
-  const results = new Map<string, number>();
+  const results = new Map<string, { time: number; file: string }>();
+  const bridge = path.join(
+    home,
+    '.local/state/agent-channel-bridge/live',
+    provider,
+  );
+  if (provider !== 'grok-bot') stores[provider].push([bridge, '*.jsonl']);
   for (const [cwd, pattern] of stores[provider]) {
     if (!existsSync(cwd)) continue;
     for await (const file of glob(pattern, { cwd })) {
       const parts = file.split(path.sep);
       const id =
-        provider === 'grok-bot'
+        cwd === bridge
           ? path.basename(file, '.jsonl')
           : provider === 'antigravity'
             ? path.basename(file, '.db')
             : parts.at(provider === 'kimi' ? -4 : -2);
       if (!id || !session.test(id)) continue;
       const info = await stat(path.join(cwd, file)).catch(() => null);
-      if (info?.isFile())
-        results.set(id, Math.max(results.get(id) ?? 0, info.mtimeMs));
+      if (!info?.isFile() || results.has(id)) continue;
+      let transcript = path.join(cwd, file);
+      if (provider === 'antigravity' && cwd !== bridge) {
+        transcript = path.join(
+          cwd,
+          'brain',
+          id,
+          '.system_generated/logs/transcript.jsonl',
+        );
+        if (!existsSync(transcript)) continue;
+      }
+      results.set(id, { file: transcript, time: info.mtimeMs });
     }
   }
+  return results;
+}
+export async function nativeCatalog(provider: Provider, home = homedir()) {
+  const results = await providerFiles(provider, home);
   return [...results]
-    .map(([session, time]) => ({ session, time }))
+    .map(([session, { time }]) => ({ session, time }))
     .sort((a, b) => b.time - a.time);
 }
 

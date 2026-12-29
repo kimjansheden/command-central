@@ -1,3 +1,5 @@
+import { extraSource, extraNames } from '../shared/extraSources';
+import { listExtra } from './providerSessions';
 import { providerConsole } from './providerConsole';
 import { access, readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -245,6 +247,7 @@ async function resolveTargets(
 ) {
   const targets = new Map<string, string>();
   for (const chat of chats.filter((item) => selected.includes(item.key))) {
+    if (extraSource(chat.source)) continue;
     const target =
       chat.source === 'gemini'
         ? chat.key
@@ -263,6 +266,20 @@ async function readCentralState(config: CentralConfig) {
   const snapshot = centralSnapshot(results, [], Date.now());
   const gemini = await readGeminiHistory(config);
   snapshot.chats.push(...gemini.chats);
+  if (config.providerHome) {
+    for (const source of Object.keys(extraNames)) {
+      if (!extraSource(source)) continue;
+      const extra = await listExtra(config.providerHome, source).catch(
+        () => null,
+      );
+      if (extra) snapshot.chats.push(...extra);
+      snapshot.sources.push({
+        source,
+        ok: extra !== null,
+        readAtMs: extra ? Date.now() : null,
+      });
+    }
+  }
   const created = await readCreatedChats(config);
   const known = new Set(snapshot.chats.map((chat) => chat.key));
   const lifecycle = await readLifecyclePreferences(config);

@@ -19,7 +19,16 @@ export type Chat = {
   usage?: ThreadUsage;
   key: string;
   /** `claude-cli` is a Claude Code session Command Central started; `claude` is one from Claude Desktop's list. */
-  source: 'codex' | 'claude' | 'claude-cli' | 'gemini';
+  source:
+    | 'codex'
+    | 'claude'
+    | 'claude-cli'
+    | 'gemini'
+    | 'antigravity'
+    | 'kimi'
+    | 'grok'
+    | 'grok-bot'
+    | 'muse';
   nativeId: string;
   /** Claude's message-bridge target, separate from its Desktop presentation id. */
   cliSessionId?: string | null;

@@ -188,7 +188,10 @@ async function validateReminderChoice(
 ) {
   if (!input.model && !input.effort && input.daybreak === undefined) return;
   if (!owner.canOverride) throw new Error(owner.overrideReason);
-  const catalog = await readProviderCatalog(config, chatProvider(owner.source));
+  const provider = chatProvider(owner.source);
+  if (provider !== 'codex' && provider !== 'claude' && provider !== 'gemini')
+    throw Error('Unsupported model selection');
+  const catalog = await readProviderCatalog(config, provider);
   const model = catalog.models.find(
     (model) => model.id === (input.model ?? owner.model),
   );
