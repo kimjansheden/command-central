@@ -58,7 +58,8 @@ export function renderDashboard(view: BrowserView): void {
   notice.textContent = view.notice;
   notice.hidden = !view.notice;
   control<HTMLButtonElement>('#refresh').disabled = view.busy;
-  control<HTMLButtonElement>('#new-chat').disabled = view.busy;
+  control<HTMLButtonElement>('#new-chat').disabled =
+    view.busy || view.snapshot === null;
   control<HTMLButtonElement>('#ado-account').disabled = view.busy;
   control<HTMLInputElement>('#wrap-titles').disabled = view.busy;
   const personal = !!view.snapshot?.groups.some(

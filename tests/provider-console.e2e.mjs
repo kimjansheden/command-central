@@ -55,6 +55,19 @@ test('New chat submits each configured bridge client from a narrow viewport', as
     await page.goto(fixture.url);
     for (const provider of providers) {
       await page.locator('#new-chat').click();
+      assert.deepEqual(
+        await page
+          .locator('#new-provider option:enabled')
+          .evaluateAll((options) =>
+            options
+              .map((o) => o.value)
+              .filter(
+                (id) =>
+                  !['claude', 'codex', 'gemini', 'claude-cli'].includes(id),
+              ),
+          ),
+        providers,
+      );
       await page.locator('#new-provider').selectOption(provider);
       await page.locator('#new-folder').fill('C:/projects/example');
       await page.locator('#new-prompt').fill('example');
