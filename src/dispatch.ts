@@ -1,3 +1,4 @@
+import { providerStarts } from './providerStart';
 import { extraSource, extraNames } from '../shared/extraSources';
 import { listExtra } from './providerSessions';
 import { providerConsole } from './providerConsole';
@@ -281,6 +282,18 @@ async function readCentralState(config: CentralConfig) {
     }
   }
   const created = await readCreatedChats(config);
+  const titles = new Map(
+    created.flatMap((r) =>
+      r.chat &&
+      extraSource(r.chat.source) &&
+      r.chat.title &&
+      !r.chat.title.endsWith(' · ' + r.chat.nativeId.slice(0, 8))
+        ? [[r.chat.key, r.chat.title] as const]
+        : [],
+    ),
+  );
+  for (const chat of snapshot.chats)
+    chat.title = titles.get(chat.key) ?? chat.title;
   const known = new Set(snapshot.chats.map((chat) => chat.key));
   const lifecycle = await readLifecyclePreferences(config);
   snapshot.chats.push(
@@ -293,6 +306,13 @@ async function readCentralState(config: CentralConfig) {
         ? [
             {
               ...record.chat,
+              ...(extraSource(record.chat.source)
+                ? {
+                    replyUnavailableReason:
+                      'Fortsätt i Agentverktyg på datorn.',
+                    status: 'unknown',
+                  }
+                : {}),
               // Listed under its folder, as its source will list it.
               project: normalizePath(record.folder) ?? record.chat.project,
             },
@@ -392,6 +412,7 @@ async function dispatchUnlocked(
     } = await readFamilyPreferences(config);
     return {
       ...snapshot,
+      providerStarts: providerStarts(config),
       chats,
       projects: await projectFolders(state.results, chats),
       groups: orderFamilies(snapshot.groups, chats, familySort),

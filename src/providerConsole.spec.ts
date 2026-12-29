@@ -132,3 +132,48 @@ describe('agent controls', () => {
     }
   });
 });
+
+import { launchExtra, providerStarts } from './providerStart';
+import type { CentralConfig } from './config';
+it('launches a bridge session with the new chat identity', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'start-'));
+  try {
+    const scripts = path.join(root, 'agent-channel-bridge/scripts');
+    await mkdir(scripts, { recursive: true });
+    const session = randomUUID();
+    await writeFile(path.join(scripts, 'provider_turn.mjs'), '');
+    await writeFile(
+      path.join(scripts, 'mailbox_send.mjs'),
+      'console.log(JSON.stringify(' +
+        JSON.stringify({
+          provider: 'grok',
+          session,
+          status: 'replied',
+          response: 'done',
+        }) +
+        '))',
+    );
+    const config = { skillsRoot: root, providerHome: root } as CentralConfig;
+    expect(providerStarts(config)).toContain('grok');
+    expect(providerStarts(config)).not.toContain('grok-bot');
+    const req = {
+      requestId: randomUUID(),
+      folder: root,
+      title: 'Demo',
+      prompt: 'test',
+    };
+    expect(
+      CentralRequestSchema.safeParse({
+        ...req,
+        action: 'create-chat',
+        provider: 'grok',
+      }).success,
+    ).toBe(true);
+    expect(await launchExtra(config, 'grok', req)).toMatchObject({
+      state: 'created',
+      chat: { key: 'grok:' + session, title: 'Demo', nativeId: session },
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

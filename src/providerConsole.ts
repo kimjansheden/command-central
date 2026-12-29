@@ -102,6 +102,10 @@ async function launch(bin: string, args: string[], cwd?: string) {
   child.unref();
   return { state: 'started' };
 }
+export function providerRun(id: string) {
+  const run = runs.get(id);
+  return run ? view(run) : undefined;
+}
 function view(run: Run) {
   const { id, provider, folder, session, state, response, started } = run;
   return {

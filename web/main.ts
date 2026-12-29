@@ -126,7 +126,7 @@ async function loadSnapshot(): Promise<void> {
   if (!isSnapshot(value)) throw new Error('Invalid snapshot');
   const firstRead = view.snapshot === null;
   view.snapshot = mergeSnapshot(view.snapshot, value);
-  updateProviderProjects(value.projects ?? []);
+  updateProviderProjects(value.projects ?? [], value.providerStarts);
   if (firstRead) {
     restoreSelection(view);
     restoreSearchScope(view);
@@ -251,7 +251,8 @@ async function perform(
         : request.action === 'create-chat'
           ? outcome.state === 'created'
             ? `Chatten har skapats hos vald provider.${outcome.note ? ` ${outcome.note}` : ''}`
-            : 'Skapandet kunde inte bekräftas. Kontrollera providerappen innan du försöker igen.'
+            : (outcome.note ??
+              'Skapandet kunde inte bekräftas. Kontrollera providerappen innan du försöker igen.')
           : '';
   } catch {
     view.notice =

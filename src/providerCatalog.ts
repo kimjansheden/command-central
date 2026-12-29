@@ -1,3 +1,4 @@
+import { extraSource } from '../shared/extraSources';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -253,6 +254,11 @@ export async function validateProviderChoice(
   config: CentralConfig,
   request: Extract<CentralRequest, { action: 'create-chat' }>,
 ) {
+  if (extraSource(request.provider)) {
+    if (request.model || request.effort || request.daybreak !== undefined)
+      throw Error('Använd klientens standardmodell och nivå.');
+    return request;
+  }
   if (!request.model && !request.effort && !request.daybreak) return request;
   return resolveProviderChoice(
     await readProviderCatalog(config, request.provider, request.folder),

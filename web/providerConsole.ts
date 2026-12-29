@@ -1,3 +1,4 @@
+import { extraNames, extraSource } from '../shared/extraSources';
 import { nativeBridge, postJson } from './transport';
 
 type Run = {
@@ -352,7 +353,28 @@ if (opener) wire(opener);
 
 export function updateProviderProjects(
   projects: readonly { name: string; folder: string }[],
+  starts: readonly string[] = [],
 ) {
+  const picker = document.querySelector<HTMLSelectElement>('#new-provider');
+  if (picker) {
+    for (const option of Array.from(picker.options)) {
+      if (extraSource(option.value) && !starts.includes(option.value))
+        option.remove();
+    }
+    for (const name of starts) {
+      if (
+        !extraSource(name) ||
+        Array.from(picker.options).some((o) => o.value === name)
+      )
+        continue;
+      picker.add(
+        new Option(
+          name === 'grok-bot' ? 'Grok Bot (rutin)' : extraNames[name] + ' CLI',
+          name,
+        ),
+      );
+    }
+  }
   const target = document.querySelector('#provider-folders');
   if (target && !target.childElementCount)
     target.replaceChildren(
