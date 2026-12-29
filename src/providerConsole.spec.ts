@@ -19,6 +19,29 @@ describe('agent controls', () => {
     provider: 'kimi',
     operation: 'list',
   } as const;
+  it('keeps Bot cloud operations separate from the Build CLI', async () => {
+    const request = { ...base, provider: 'grok-bot' as const };
+    expect(CentralRequestSchema.safeParse(request).success).toBe(true);
+    expect(() => resumeArgs('grok-bot', randomUUID())).toThrow();
+    await expect(
+      providerConsole(undefined, { ...request, operation: 'stop' }),
+    ).rejects.toThrow('molnkörningen');
+    const home = await mkdtemp(path.join(tmpdir(), 'bot-'));
+    try {
+      const id = randomUUID(),
+        dir = path.join(
+          home,
+          '.local/state/agent-channel-bridge/live/grok-bot',
+        );
+      await mkdir(dir, { recursive: true });
+      await writeFile(path.join(dir, id + '.jsonl'), '');
+      expect(
+        (await nativeCatalog('grok-bot', home)).map((row) => row.session),
+      ).toEqual([id]);
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  });
   it('selects a native transcript and builds an exact terminal resume', async () => {
     const root = await mkdtemp(path.join(tmpdir(), 'history-'));
     try {

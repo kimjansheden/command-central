@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 import { z } from 'zod';
 import { startFolder } from './startFolders';
 
-const providers = ['antigravity', 'kimi', 'grok', 'muse'] as const;
+const providers = ['antigravity', 'kimi', 'grok', 'grok-bot', 'muse'] as const;
 type Provider = (typeof providers)[number];
 const session = /^(?:session_)?[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export const consoleRequest = z
@@ -52,6 +52,7 @@ const desktop = {
   antigravity: 'antigravity/Antigravity.exe',
   kimi: 'Kimi Code/Kimi Code.exe',
   grok: 'cursor/Cursor.exe',
+  'grok-bot': 'Grok Bot/Grok Bot.exe',
   muse: '',
 };
 function desktopPath(provider: Provider, ide = false) {
@@ -59,7 +60,7 @@ function desktopPath(provider: Provider, ide = false) {
   const file = ide ? 'Antigravity IDE/Antigravity IDE.exe' : desktop[provider];
   return file && local ? path.join(programs, file) : '';
 }
-function cli(provider: Provider): string[] {
+function cli(provider: Exclude<Provider, 'grok-bot'>): string[] {
   const file = path.join(
     process.env.APPDATA || '',
     'npm/node_modules/@moonshot-ai/kimi-code/dist/main.mjs',
@@ -103,7 +104,15 @@ async function launch(bin: string, args: string[], cwd?: string) {
 }
 function view(run: Run) {
   const { id, provider, folder, session, state, response, started } = run;
-  return { id, provider, folder, session, state, response, started };
+  return {
+    id,
+    provider,
+    folder: provider === 'grok-bot' ? 'Grok Bot · molnet' : folder,
+    session,
+    state,
+    response,
+    started,
+  };
 }
 const receipt = z.object({
   status: z.string(),
@@ -186,6 +195,7 @@ function journal(provider: Provider) {
   );
 }
 export function resumeArgs(provider: Provider, id?: string) {
+  if (provider === 'grok-bot') throw Error('Grok Bot använder molnrutiner.');
   if (!id) return [];
   if (!session.test(id) || (provider !== 'kimi' && id.startsWith('session_')))
     throw Error('Fel sessions-ID');
@@ -211,6 +221,12 @@ export async function nativeCatalog(provider: Provider, home = homedir()) {
         'sessions/*/*/agents/main/wire.jsonl',
       ],
     ],
+    'grok-bot': [
+      [
+        path.join(home, '.local/state/agent-channel-bridge/live/grok-bot'),
+        '*.jsonl',
+      ],
+    ],
     grok: [
       [
         process.env.GROK_HOME || path.join(home, '.grok'),
@@ -227,9 +243,11 @@ export async function nativeCatalog(provider: Provider, home = homedir()) {
     for await (const file of glob(pattern, { cwd })) {
       const parts = file.split(path.sep);
       const id =
-        provider === 'antigravity'
-          ? path.basename(file, '.db')
-          : parts.at(provider === 'kimi' ? -4 : -2);
+        provider === 'grok-bot'
+          ? path.basename(file, '.jsonl')
+          : provider === 'antigravity'
+            ? path.basename(file, '.db')
+            : parts.at(provider === 'kimi' ? -4 : -2);
       if (!id || !session.test(id)) continue;
       const info = await stat(path.join(cwd, file)).catch(() => null);
       if (info?.isFile())
@@ -371,13 +389,55 @@ export async function providerConsole(root: string | undefined, r: Request) {
   );
   const ready =
     !!root &&
-    existsSync(path.join(path.dirname(bridge), 'provider_turn.mjs')) &&
+    existsSync(
+      path.join(
+        path.dirname(bridge),
+        r.provider === 'grok-bot' ? 'grok_bot.py' : 'provider_turn.mjs',
+      ),
+    ) &&
     existsSync(bridge);
   const provider = r.provider;
+  if (provider === 'grok-bot') {
+    if (r.operation === 'stop') throw Error('Stoppa molnkörningen i Grok Bot.');
+    if (r.operation === 'versions') {
+      const exe = desktopPath(provider);
+      if (!existsSync(exe)) throw Error('Grok Bot saknas');
+      const { stdout } = await execute(
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-Command',
+          '(Get-Item -LiteralPath $env:CC_BOT_EXE).VersionInfo.ProductVersion',
+        ],
+        {
+          env: { ...process.env, CC_BOT_EXE: exe },
+          windowsHide: true,
+          timeout: 10000,
+        },
+      );
+      return { version: 'Grok Bot ' + stdout.trim() };
+    }
+    if (r.operation === 'terminal') {
+      const setup = path.join(path.dirname(bridge), 'setup-grok-bot.ps1');
+      if (!ready || !existsSync(setup))
+        throw Error('Installera Grok Bot-adaptern i agent-channel-bridge.');
+      return launch('wt.exe', [
+        '-w',
+        'new',
+        'new-tab',
+        'powershell.exe',
+        '-NoProfile',
+        '-NoExit',
+        '-File',
+        setup,
+      ]);
+    }
+  }
   if (r.operation === 'catalog')
     return { sessions: await nativeCatalog(provider) };
   if (r.operation === 'list') return list(provider, ready);
-  if (r.operation === 'versions') {
+  if (r.operation === 'versions' && provider !== 'grok-bot') {
     const [bin, ...args] = cli(provider);
     const { stdout, stderr } = await execute(bin!, [...args, '--version'], {
       windowsHide: true,
@@ -396,7 +456,7 @@ export async function providerConsole(root: string | undefined, r: Request) {
         : undefined;
     return launch(app, project ? [project] : []);
   }
-  if (r.operation === 'terminal') {
+  if (r.operation === 'terminal' && provider !== 'grok-bot') {
     if (
       r.session &&
       [...runs.values()].some(
@@ -453,9 +513,10 @@ export async function providerConsole(root: string | undefined, r: Request) {
     return view(known);
   }
   if (known) return view(known);
-  if (!ready || !r.text || !r.folder || !path.isAbsolute(r.folder))
+  const directory = provider === 'grok-bot' ? homedir() : r.folder;
+  if (!ready || !r.text || !directory || !path.isAbsolute(directory))
     throw Error('Kontrollera brygga, projektmapp och uppdrag');
-  const folder = await startFolder(r.folder);
+  const folder = await startFolder(directory);
   const existing = runs.get(r.id);
   if (existing) return view(existing);
   if (
