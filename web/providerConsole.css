@@ -79,3 +79,7 @@
 #provider-tools [data-status] {
   color: #a1e2d9;
 }
+
+#provider-tools [hidden] {
+  display: none;
+}

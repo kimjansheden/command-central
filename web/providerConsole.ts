@@ -20,6 +20,9 @@ type Result = {
   entries?: { session: string; role: string; text: string; source: string }[];
 };
 const states: Record<string, string> = {
+  'setup-required': 'Koppla en Grok Bot-rutin först',
+  accepted: 'Rutinen tog emot anropet. Kontrollera svar i historiken.',
+  rejected: 'Rutinen avvisade anropet',
   running: 'Arbetar',
   stopping: 'Stoppar',
   stopped: 'Stoppad',
@@ -40,7 +43,7 @@ function wire(button: HTMLButtonElement) {
   panel.setAttribute('aria-label', 'Agentverktyg');
   panel.innerHTML =
     '<header><strong>Agentverktyg</strong><button data-close>Stäng</button></header>' +
-    '<label>Leverantör<select data-provider><option value="antigravity">Google Antigravity</option><option value="kimi">Kimi Code</option><option value="grok">Grok Build</option><option value="muse">Meta Muse Code</option></select></label>' +
+    '<label>Leverantör<select data-provider><option value="antigravity">Google Antigravity</option><option value="kimi">Kimi Code</option><option value="grok">Grok Build</option><option value="grok-bot">Grok Bot</option><option value="muse">Meta Muse Code</option></select></label>' +
     '<section><button data-desktop>Öppna app</button><button data-ide>Öppna IDE</button><button data-terminal>Öppna CLI</button><button data-version>Kontrollera CLI</button></section>' +
     '<label>Arbetsmapp för CLI<input data-folder list="provider-folders" placeholder="Absolut sökväg"></label><datalist id="provider-folders"></datalist>' +
     '<label>Session<input data-session list="provider-sessions" placeholder="Lämna tomt för en ny CLI-chatt"></label><datalist id="provider-sessions"></datalist>' +
@@ -159,6 +162,18 @@ function wire(button: HTMLButtonElement) {
     const n = ++serial;
     const data = await call('list');
     if (!data || n !== serial || !panel.open) return;
+    const bot = provider.value === 'grok-bot';
+    folder.closest('label')!.hidden = bot;
+    get('terminal').textContent = bot ? 'Koppla rutin' : 'Öppna CLI';
+    get('version').textContent = bot ? 'Kontrollera app' : 'Kontrollera CLI';
+    get('new').textContent = bot ? 'Standardrutin' : 'Ny session';
+    get('catalog').textContent = bot ? 'Brygghistorik' : 'Lokala sessioner';
+    session.placeholder = bot
+      ? 'Rutinens brygg-ID (tomt om du har en rutin)'
+      : 'Lämna tomt för en ny CLI-chatt';
+    prompt.placeholder = bot
+      ? 'Skickas till molnet. Stoppa arbetet i Grok Bot.'
+      : 'Körs i vald projektmapp med klientens egna inställningar';
     get('desktop').textContent =
       provider.value === 'muse' ? 'Öppna Muse på webben' : 'Öppna app';
     get('desktop').disabled = !data.desktop && provider.value !== 'muse';
@@ -188,10 +203,10 @@ function wire(button: HTMLButtonElement) {
       if (run.session) {
         const use = document.createElement('button');
         use.textContent = run.session;
-        use.onclick = () => select(run.session!, run.folder);
+        use.onclick = () => select(run.session!, bot ? undefined : run.folder);
         card.append(use);
       }
-      if (run.state === 'running') {
+      if (!bot && run.state === 'running') {
         const stop = document.createElement('button');
         stop.textContent = 'Stoppa uppdrag';
         stop.onclick = () =>
@@ -218,7 +233,7 @@ function wire(button: HTMLButtonElement) {
     const text = ack
       ? 'Reply only with ACK-' + crypto.randomUUID() + '. Use no tools.'
       : prompt.value.trim();
-    if (!folder.value.trim() || !text)
+    if ((provider.value !== 'grok-bot' && !folder.value.trim()) || !text)
       throw Error('Ange projektmapp och uppdrag.');
     const id = session.value.trim();
     get('send').disabled = get('ack').disabled = true;
@@ -226,7 +241,7 @@ function wire(button: HTMLButtonElement) {
     try {
       const result = await call('send', {
         text,
-        folder: folder.value.trim(),
+        folder: provider.value === 'grok-bot' ? '' : folder.value.trim(),
         id: crypto.randomUUID(),
         ...(id ? { session: id } : {}),
       });
@@ -248,7 +263,7 @@ function wire(button: HTMLButtonElement) {
         name === 'versions'
           ? {}
           : {
-              folder: folder.value.trim(),
+              folder: provider.value === 'grok-bot' ? '' : folder.value.trim(),
               ...(name === 'terminal' && session.value.trim()
                 ? { session: session.value.trim() }
                 : {}),

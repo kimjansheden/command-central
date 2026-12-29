@@ -378,6 +378,12 @@ For managed turns set `skillsRoot` to a directory containing the optional `agent
 
 **Läs historik** and **Sök** return up to 250 excerpts from local transcripts. The same turn may appear in multiple sources. **Följ** reads new messages incrementally while the panel is open. Consecutive bridge fragments from the same assistant share one expandable message. The project and session ID determine the target. Opening a desktop app does not attach to its active chat. Sessions that only exist online are outside the local transcript index. These controls are separate from the main family list and are unavailable on the phone.
 
+### Grok Bot
+
+Choose **Grok Bot** separately from Grok Build. Open the Windows app, sign in and create a personal webhook routine. **Koppla rutin** launches the optional Agent Bridge setup in Windows Terminal. It stores a local routing ID and credentials outside the dashboard. Select the ID to address that routine, or leave it empty when only one is configured. The cloud Bot receives the submitted message without a local project path. Cancel remote work in Grok Bot.
+
+An accepted webhook alone does not confirm execution. A correlated reply must arrive through the configured return folder for a verified acknowledgement. **Brygghistorik**, search and live follow cover the local bridge journal. They cannot read unrelated cloud chats.
+
 ## Electron app
 
 `npm run desktop` runs the Electron client from source. `npm run package:desktop` builds `dist/desktop/win-unpacked/CommandCentral.exe` with the generated application icon. The app loads the same local URL as the browser. Its renderer has sandboxing and context isolation enabled, with Node integration disabled. It can start the configured server if needed; closing the app leaves that server available to other consumers.

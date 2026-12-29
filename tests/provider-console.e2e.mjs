@@ -8,9 +8,12 @@ test('agent tools change provider and keep new sessions distinct', async () => {
     await page.goto(fixture.url);
     await page.locator('#provider-console').click({ timeout: 5000 });
     const panel = page.locator('#provider-tools');
+    await panel.locator('[data-provider]').selectOption('grok-bot');
+    await panel.getByText('Koppla rutin').waitFor({ timeout: 5000 });
+    assert.equal(await panel.locator('[data-folder]').isVisible(), false);
     await panel.locator('[data-provider]').selectOption('muse');
     await panel.getByText('Öppna Muse på webben').waitFor({ timeout: 5000 });
-    assert.equal(await panel.locator('[data-provider] option').count(), 4);
+    assert.equal(await panel.locator('[data-provider] option').count(), 5);
     await panel.locator('[data-session]').fill('session_123');
     await page.route('**/api/action', async (route) => {
       if (route.request().postDataJSON().operation !== 'history')
