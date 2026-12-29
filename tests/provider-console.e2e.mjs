@@ -42,3 +42,34 @@ test('agent tools change provider and keep new sessions distinct', async () => {
     await fixture.close();
   }
 });
+
+test('New chat submits each configured bridge client from a narrow viewport', async () => {
+  const fixture = await openFixture();
+  try {
+    const providers = ['grok', 'kimi', 'muse', 'antigravity', 'grok-bot'];
+    fixture.data.providerStarts = providers;
+    const page = await fixture.browser.newPage({
+      viewport: { width: 390, height: 844 },
+    });
+    page.setDefaultTimeout(6500);
+    await page.goto(fixture.url);
+    for (const provider of providers) {
+      await page.locator('#new-chat').click();
+      await page.locator('#new-provider').selectOption(provider);
+      await page.locator('#new-folder').fill('C:/projects/example');
+      await page.locator('#new-prompt').fill('example');
+      const sent = page.waitForRequest(
+        (r) =>
+          r.url().endsWith('/api/action') &&
+          r.postDataJSON().action === 'create-chat',
+      );
+      await page.locator('#submit-create').click();
+      const body = (await sent).postDataJSON();
+      assert.equal(body.provider, provider);
+      assert.equal(body.model, undefined);
+      assert.equal(body.daybreak, undefined);
+    }
+  } finally {
+    await fixture.close();
+  }
+});

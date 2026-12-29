@@ -170,7 +170,7 @@ export function wireChatCreation(
     const request: Creation = {
       action: 'create-chat',
       requestId: crypto.randomUUID(),
-      provider: read('#new-provider') as 'claude' | 'codex' | 'gemini',
+      provider: read('#new-provider') as Creation['provider'],
       folder: read('#new-folder'),
       title: read('#new-title') || undefined,
       prompt: read('#new-prompt'),

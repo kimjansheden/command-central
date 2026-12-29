@@ -298,7 +298,16 @@ export const CentralRequestSchema = z.discriminatedUnion('action', [
     .object({
       action: z.literal('create-chat'),
       requestId: z.uuid(),
-      provider: z.enum(['claude', 'codex', 'gemini']),
+      provider: z.enum([
+        'grok',
+        'grok-bot',
+        'kimi',
+        'muse',
+        'antigravity',
+        'claude',
+        'codex',
+        'gemini',
+      ]),
       folder: absolutePath,
       title: z.string().trim().max(120).optional(),
       prompt: z.string().trim().min(1).max(20000),

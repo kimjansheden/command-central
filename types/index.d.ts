@@ -120,7 +120,15 @@ export type Request =
   | {
       action: 'create-chat';
       requestId: string;
-      provider: 'claude' | 'codex' | 'gemini';
+      provider:
+        | 'claude'
+        | 'codex'
+        | 'gemini'
+        | 'grok'
+        | 'grok-bot'
+        | 'kimi'
+        | 'muse'
+        | 'antigravity';
       folder: string;
       title?: string;
       prompt: string;
@@ -210,6 +218,7 @@ export type ProjectFolder = {
 export type Snapshot = {
   readAtMs: number;
   chats: Chat[];
+  providerStarts?: Chat['source'][];
   projects?: ProjectFolder[];
   groups: Group[];
   familySort?: FamilySort;

@@ -1,3 +1,4 @@
+import { extraSource } from '../shared/extraSources';
 import { api } from './transport';
 import { control } from './dom';
 import {
@@ -284,6 +285,30 @@ export function wireProviderModels(): () => Promise<void> {
   const load = async () => {
     const current = ++generation;
     const requestedProvider = provider.value;
+    if (extraSource(requestedProvider)) {
+      loadedProvider = requestedProvider;
+      catalog = UNFETCHED;
+      for (const field of [model, effort, daybreak]) {
+        if (!field) continue;
+        field.value = '';
+        field.setCustomValidity('');
+        field.disabled = true;
+      }
+      if (daybreak) {
+        daybreak.hidden = true;
+        const label = document.querySelector<HTMLLabelElement>(
+          'label[for=new-daybreak]',
+        );
+        if (label) label.hidden = true;
+      }
+      controls.hint.textContent = '';
+      status.textContent =
+        requestedProvider === 'grok-bot'
+          ? 'Skickar till en kopplad standardrutin i molnet. Mappen används bara lokalt.'
+          : 'Startar via CLI med klientens standardmodell och nivå.';
+      submit.disabled = false;
+      return;
+    }
     const chosen = readChoice(controls);
     if (loadedProvider !== requestedProvider)
       chosen.model = chosen.daybreak = '';

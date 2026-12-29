@@ -1,3 +1,5 @@
+import { extraSource } from '../shared/extraSources';
+import { providerStarts, launchExtra } from './providerStart';
 import { execFile } from 'node:child_process';
 import { readFile, writeFile, mkdir, readdir } from 'node:fs/promises';
 import { promisify } from 'node:util';
@@ -41,7 +43,17 @@ const LaunchRecord = z.object({
   chat: z
     .object({
       key: ChatKey,
-      source: z.enum(['claude', 'claude-cli', 'codex', 'gemini']),
+      source: z.enum([
+        'grok',
+        'grok-bot',
+        'kimi',
+        'muse',
+        'antigravity',
+        'claude',
+        'claude-cli',
+        'codex',
+        'gemini',
+      ]),
       nativeId: z.string(),
       title: z.string(),
       project: z.string(),
@@ -340,6 +352,13 @@ export async function createProviderChat(
   if (recorded) return recorded;
   const file = `launch-${requested.requestId}.json`;
   const request = { ...requested, folder: await startFolder(requested.folder) };
+  if (
+    extraSource(request.provider) &&
+    !providerStarts(config).includes(request.provider)
+  )
+    throw new Refused(
+      'Den här klienten kräver en konfigurerad Agent Bridge och lokal historik.',
+    );
   if (request.provider === 'gemini' && !config.geminiCommand)
     throw new Refused(
       'Gemini kan inte startas från den här datorn: geminiCommand saknas i konfigurationen. Ingen chatt startades.',
@@ -364,7 +383,12 @@ export async function createProviderChat(
   const promptFile = path.join(privateDir, `${request.requestId}.txt`);
   try {
     await writeFile(promptFile, request.prompt, 'utf8');
-    if (request.provider === 'gemini') {
+    if (extraSource(request.provider))
+      Object.assign(
+        record,
+        await launchExtra(config, request.provider, request),
+      );
+    else if (request.provider === 'gemini') {
       record.chat = await launchGemini(config, request, run);
       record.state = 'created';
     } else
