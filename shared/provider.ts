@@ -1,3 +1,4 @@
+import { extraNames } from './extraSources';
 import type { Chat } from '../types';
 
 export type Provider = Exclude<Chat['source'], 'claude-cli'>;
@@ -11,6 +12,7 @@ export const PROVIDER_NAMES: Record<Provider, string> = {
   claude: 'Claude',
   codex: 'Codex',
   gemini: 'Gemini',
+  ...extraNames,
 };
 
 /** The name a chat's rows, headings and texts use for its provider. */

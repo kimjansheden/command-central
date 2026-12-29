@@ -1,3 +1,4 @@
+import { extraSource } from '../shared/extraSources';
 import { readFile, stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { writeWholeFile } from './wholeFile';
@@ -46,6 +47,7 @@ export async function renameNativeChat(
   chat: Chat,
   title: string,
 ): Promise<void> {
+  if (extraSource(chat.source)) throw Error('Byt namn i leverantörens app.');
   if (chat.source === 'codex') {
     if (!config.bridgeRoot) throw new Error('Codex Desktop bridge unavailable');
     const result = await readJsonProcess(

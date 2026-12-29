@@ -14,7 +14,7 @@ const absolutePath = z
 export const ChatKey = z
   .string()
   .regex(
-    /^(codex:[0-9a-f-]{36}|claude:local_[A-Za-z0-9-]{1,64}|claude-cli:[0-9a-f-]{36}|gemini:[0-9a-f-]{36})$/,
+    /^(codex:[0-9a-f-]{36}|claude:local_[A-Za-z0-9-]{1,64}|claude-cli:[0-9a-f-]{36}|gemini:[0-9a-f-]{36}|(?:grok|grok-bot|muse|antigravity|kimi):(?:session_)?[0-9a-f-]{36})$/,
   );
 
 /** The phone's address for the dashboard: an https URL whose path ends with a slash. */
@@ -69,6 +69,7 @@ const CentralConfigSchema = z
     orderRegisterDir: absolutePath,
     bridgeRoot: absolutePath.optional(),
     auditScript: absolutePath.optional(),
+    providerHome: absolutePath.optional(),
     skillsRoot: absolutePath.optional(),
     /** Names the Claude Desktop operator chat; defaults to `~/.command-chain/desktop-operator.json`. */
     desktopOperatorFile: absolutePath.optional(),

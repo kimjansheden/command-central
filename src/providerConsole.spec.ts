@@ -49,6 +49,9 @@ describe('agent controls', () => {
       await mkdir(folder, { recursive: true });
       const id = randomUUID();
       await writeFile(path.join(folder, id + '.db'), '');
+      const logs = path.join(folder, '../brain', id, '.system_generated/logs');
+      await mkdir(logs, { recursive: true });
+      await writeFile(path.join(logs, 'transcript.jsonl'), '');
       await writeFile(path.join(folder, 'settings.db'), '');
       expect(
         (await nativeCatalog('antigravity', root)).map((row) => row.session),

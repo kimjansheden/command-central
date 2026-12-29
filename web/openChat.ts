@@ -1,11 +1,12 @@
 import './desktopBridge';
+import { extraSource } from '../shared/extraSources';
 import type { Chat } from '../types';
 import { text } from './dom';
 import type { BrowserView } from './render';
 
 /** These chats have no app link to follow, so "Öppna" shows them in the reading view. */
 export function opensInReader(source: Chat['source']): boolean {
-  return source === 'gemini' || source === 'claude-cli';
+  return extraSource(source) || source === 'gemini' || source === 'claude-cli';
 }
 
 /** A button that shows one chat in the reading view, which handles the click itself. */

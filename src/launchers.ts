@@ -290,7 +290,7 @@ async function launchGemini(
   config: CentralConfig,
   request: CreateRequest,
   run: Run,
-): Promise<Chat> {
+): Promise<Chat & { source: 'gemini' }> {
   const id = crypto.randomUUID();
   await runGemini(
     config,

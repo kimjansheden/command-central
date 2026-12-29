@@ -325,6 +325,20 @@ function wire(button: HTMLButtonElement) {
     get('runs').replaceChildren();
     safely(refresh);
   };
+  button.addEventListener('provider-session', (e) => {
+    const chat = (
+      e as CustomEvent<{ source: string; nativeId: string; project: string }>
+    ).detail;
+    provider.value = chat.source;
+    provider.dispatchEvent(new Event('change'));
+    select(
+      chat.nativeId,
+      /^(?:[a-z]:[\\/]|\/)/i.test(chat.project) ? chat.project : '',
+    );
+    if (!/^(?:[a-z]:[\\/]|\/)/i.test(chat.project)) folder.value = '';
+    panel.showModal();
+    safely(refresh);
+  });
   button.onclick = () => {
     if (!folder.value)
       folder.value =
