@@ -516,6 +516,47 @@ describe('readCodexConversation', () => {
 });
 
 describe('codexRolloutEntries', () => {
+  it('shows the original opening message from Command Central in both history stores', () => {
+    const output = [
+      '<codex_delegation>',
+      '  <source_thread_id>50000000-0000-4000-8000-000000000001</source_thread_id>',
+      '  <input>Requested by: Command Central operator',
+      '',
+      'Synthetic request with åäö, &lt;sample&gt;, A &amp; B and &amp;lt;.',
+      '',
+      '',
+      'Second paragraph.</input>',
+      '</codex_delegation>',
+    ].join('\n');
+    const payload = {
+      type: 'function_call_output',
+      id: 'opening-message',
+      name: 'send_message_to_thread',
+      namespace: 'codex_app',
+      output,
+    };
+    const expected = {
+      kind: 'user',
+      text: 'Synthetic request with åäö, <sample>, A & B and &lt;.\n\n\nSecond paragraph.',
+    };
+    expect(
+      codexRolloutEntries({ type: 'response_item', payload }, 0),
+    ).toMatchObject([expected]);
+    const history = (value: typeof payload) =>
+      codexHistoryItem({
+        item_id: payload.id,
+        item_type: 'functionCallOutput',
+        item_json: JSON.stringify(value),
+      });
+    expect(history(payload)).toMatchObject(expected);
+    expect(
+      history({
+        ...payload,
+        output: output.replace('Command Central operator', 'Another agent'),
+      }),
+    ).toBeNull();
+  });
+
   it('shows an operator prompt delivered by the Desktop app in both history stores', () => {
     const output =
       '<codex_delegation>\n<input>[bridge message 50000000-0000-4000-8000-000000000001] From: Commander-in-Chief (command-central.operator) → To: Assistant\nSynthetic question\n\n[Roles: synthetic]</input>\n</codex_delegation>';

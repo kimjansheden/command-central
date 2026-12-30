@@ -61,6 +61,14 @@ const NEWEST_ITEM_SQL =
   'ORDER BY rollout_ordinal DESC LIMIT 1';
 const ROLLOUT_PATH_SQL = 'SELECT rollout_path FROM threads WHERE id = ?';
 
+const OPENING_PROMPT =
+  /^<codex_delegation>\r?\n[ \t]*<source_thread_id>[0-9a-f-]{36}<\/source_thread_id>\r?\n[ \t]*<input>Requested by: Command Central operator\r?\n\r?\n([^<]*)<\/input>\r?\n<\/codex_delegation>$/u;
+const XML_TEXT_ENTITIES: Readonly<Record<string, string>> = {
+  '&amp;': '&',
+  '&lt;': '<',
+  '&gt;': '>',
+};
+
 const STATUSES: Readonly<Record<string, ToolStatus>> = {
   inProgress: 'running',
   completed: 'completed',
@@ -89,7 +97,7 @@ function str(value: unknown): string {
   return typeof value === 'string' ? value : '';
 }
 
-/** Desktop records an operator prompt to an idle thread as an incoming app tool result. */
+/** Desktop records opening prompts and replies to idle threads as incoming app tool results. */
 function appOperatorPrompt(item: Record<string, unknown>): string {
   const output = item['output'];
   if (
@@ -99,6 +107,12 @@ function appOperatorPrompt(item: Record<string, unknown>): string {
     !output.startsWith('<codex_delegation>')
   )
     return '';
+  const opening = OPENING_PROMPT.exec(output)?.[1];
+  if (opening !== undefined)
+    return opening.replace(
+      /&(?:amp|lt|gt);/gu,
+      (entity) => XML_TEXT_ENTITIES[entity] ?? entity,
+    );
   return operatorMessages(output).join('\n\n');
 }
 
