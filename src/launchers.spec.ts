@@ -62,6 +62,8 @@ it('uses the native Codex launcher once and retains only metadata', async () => 
   );
   expect(result.state).toBe('created');
   expect(result.chat?.source).toBe('codex');
+  const args = run.mock.calls[0]?.[1] as string[];
+  expect(args[args.indexOf('--title') + 1]).toBe('Synthetic task');
   expect(run.mock.calls[0]?.[1]).toContain('synthetic-model');
   expect(run.mock.calls[0]?.[1]).toContain('high');
   expect((await createProviderChat(config, request, run)).reused).toBe(true);
@@ -130,7 +132,7 @@ it.each([
   [false, 'off', 'not-applied', 'Codex använde inte chattens Daybreak-val.'],
   [undefined, undefined, undefined, undefined],
 ])(
-  'starts a Codex chat with the Daybreak choice %s and says when it was not used',
+  'names a Codex chat from its first message and keeps the Daybreak choice %s',
   async (daybreak, argument, outcome, note) => {
     run.mockResolvedValue(
       JSON.stringify({
@@ -140,14 +142,45 @@ it.each([
     );
     const result = await createProviderChat(
       config,
-      { ...request, daybreak },
+      {
+        ...request,
+        title: undefined,
+        prompt: 'Synthetic\nfirst message',
+        daybreak,
+      },
       run,
     );
     const args = run.mock.calls[0]?.[1] as string[];
+    expect(args[args.indexOf('--title') + 1]).toBe('Synthetic first message');
     expect(args[args.indexOf('--daybreak') + 1]).toBe(argument ?? args[0]);
     expect(result).toMatchObject({ state: 'created' });
     expect(result.daybreak).toBe(daybreak);
     expect(result.note).toBe(note);
+  },
+);
+
+it.each([
+  { promptDelivered: false, state: 'running' },
+  { promptDelivered: true, state: 'verification_failed' },
+])(
+  'retains an unconfirmed Codex thread without retrying (%j)',
+  async (receipt) => {
+    const threadId = '10000000-0000-4000-8000-000000000001';
+    run.mockRejectedValue(
+      Object.assign(new Error('Synthetic nonzero exit'), {
+        stdout: JSON.stringify({ threadId, ...receipt }),
+      }),
+    );
+    const outcome = await createProviderChat(config, request, run);
+    expect(outcome).toMatchObject({
+      state: 'indeterminate',
+      chat: { nativeId: threadId },
+    });
+    expect(await createProviderChat(config, request, run)).toMatchObject({
+      state: 'indeterminate',
+      reused: true,
+    });
+    expect(run).toHaveBeenCalledTimes(1);
   },
 );
 
@@ -284,25 +317,17 @@ it('does not launch after an audit rejection and records uncertainty without ret
   expect(run).toHaveBeenCalledTimes(1);
 });
 
-it.each(['codex', 'claude'] as const)(
-  'omits a forced name for an unnamed %s chat',
-  async (provider) => {
-    run.mockResolvedValue(
-      JSON.stringify(
-        provider === 'codex'
-          ? { threadId: '10000000-0000-4000-8000-000000000001' }
-          : { working: true, sessionId: claudeSession },
-      ),
-    );
-    await createProviderChat(
-      config,
-      { ...request, provider, title: undefined },
-      run,
-    );
-    expect(run.mock.calls[0]?.[1]).not.toContain('--title');
-    expect(run.mock.calls[0]?.[1]).not.toContain('-Name');
-  },
-);
+it('leaves the name of an untitled Claude chat to its launcher', async () => {
+  run.mockResolvedValue(
+    JSON.stringify({ working: true, sessionId: claudeSession }),
+  );
+  await createProviderChat(
+    config,
+    { ...request, provider: 'claude', title: undefined },
+    run,
+  );
+  expect(run.mock.calls[0]?.[1]).not.toContain('-Name');
+});
 
 it('retains Gemini model and effort for both creation and later messages', async () => {
   run.mockResolvedValue('{}');
