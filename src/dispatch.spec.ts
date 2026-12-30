@@ -354,8 +354,10 @@ it('sends a Codex switch with the reply itself', async () => {
 });
 
 it('sends a Codex Daybreak choice with the reply and records what Codex made of it', async () => {
+  const id = '50000000-0000-4000-8000-000000000035';
   vi.mocked(deliverCentralMessage).mockResolvedValue({
     status: 'accepted',
+    id,
     note: 'Synthetic note',
   });
   const result = await dispatchCentral(config, { ...request, daybreak: false });
@@ -364,7 +366,7 @@ it('sends a Codex Daybreak choice with the reply and records what Codex made of 
     'off',
   ]);
   expect(result).toMatchObject({
-    results: [{ status: 'accepted', note: 'Synthetic note' }],
+    results: [{ status: 'pending', id, note: 'Synthetic note' }],
   });
   // The recorded receipt keeps the note for a retried request.
   expect(

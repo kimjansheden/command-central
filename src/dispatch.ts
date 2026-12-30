@@ -178,8 +178,8 @@ async function sendToTarget(
     const reason = await applyDesktopSettings(config, chatKey, settings);
     if (reason) return { status: 'blocked' as const, reason };
   }
-  if (!target.startsWith('gemini:'))
-    return deliverCentralMessage(
+  if (!target.startsWith('gemini:')) {
+    const result = await deliverCentralMessage(
       config,
       target,
       message,
@@ -190,6 +190,12 @@ async function sendToTarget(
       issueOperatorOrder?.(target, message),
       await turnArguments(config, chatKey, settings),
     );
+    return chatKey.startsWith('codex:') &&
+      result.status === 'accepted' &&
+      result.id
+      ? { ...result, status: 'pending' as const }
+      : result;
+  }
   const record = (await readCreatedChats(config)).find(
     (record) => record.chat?.key === target,
   );
