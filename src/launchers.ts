@@ -186,7 +186,8 @@ function codexCommand(
     '--wait-seconds',
     '0',
   ];
-  if (request.title) args.push('--title', request.title);
+  // Naming the thread persists it so Desktop can load it for the first message.
+  args.push('--title', launchTitle(request));
   if (request.model) args.push('--model', request.model);
   if (request.effort) args.push('--thinking', request.effort);
   args.push(...daybreakArguments(request.daybreak));
@@ -226,8 +227,8 @@ function claudeCommand(
 }
 
 /**
- * The launcher also exits non-zero for a chat that is working but could not be confirmed on every
- * surface. Its receipt, not the exit code, says whether the chat exists.
+ * A launcher can return a native identity on a non-zero exit. Read its receipt
+ * to distinguish a known thread from a confirmed start.
  */
 function launcherReceipt(error: unknown): string {
   const { stdout } = Object(error) as { stdout?: unknown };
@@ -237,6 +238,8 @@ function launcherReceipt(error: unknown): string {
 
 const CodexReceipt = z.object({
   threadId: z.uuid(),
+  promptDelivered: z.boolean().optional(),
+  state: z.string().optional(),
   daybreak: DaybreakOutcome.optional(),
 });
 const ClaudeReceipt = z
@@ -249,6 +252,10 @@ const ClaudeReceipt = z
   })
   // Exit code 5: the session has its assignment, but no answer was seen in time.
   .refine((receipt) => receipt.working || receipt.launcherExitCode === 5);
+
+function launchTitle(request: CreateRequest): string {
+  return request.title || centralLabel(request.prompt).slice(0, 80).trimEnd();
+}
 
 /**
  * Maps native launcher identities into metadata without storing the receipt or an answer. A Claude
@@ -265,9 +272,8 @@ async function launchDesktop(
       ? codexCommand(config, request, promptFile)
       : claudeCommand(config, request, promptFile);
   const codex = request.provider === 'codex';
-  const started = run(executable!, args, request.folder);
   const raw: unknown = JSON.parse(
-    await (codex ? started : started.catch(launcherReceipt)),
+    await run(executable!, args, request.folder).catch(launcherReceipt),
   );
   const claude = codex ? null : ClaudeReceipt.parse(raw);
   const launched: z.infer<typeof CodexReceipt> = claude
@@ -280,14 +286,19 @@ async function launchDesktop(
   const permissionMode =
     claude?.transcriptPermissionMode ?? claude?.requestedPermissionMode;
   return {
-    state: !claude || claude.working ? 'created' : 'indeterminate',
+    state:
+      claude?.working === false ||
+      launched.promptDelivered === false ||
+      launched.state === 'verification_failed'
+        ? 'indeterminate'
+        : 'created',
     ...(permissionMode ? { permissionMode } : {}),
     ...(note ? { note } : {}),
     chat: {
       key: ChatKey.parse(`${source}:${nativeId}`),
       source,
       nativeId,
-      title: centralLabel(request.title || request.prompt).slice(0, 80),
+      title: centralLabel(launchTitle(request)).slice(0, 80),
       project: centralLabel(path.basename(request.folder)),
       status: 'unknown',
       touchedAtMs: Date.now(),
