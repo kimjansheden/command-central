@@ -1,6 +1,12 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { ChildProcess } from 'node:child_process';
 import { access, readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import {
+  makeTempDir,
+  removeTempDirs,
+} from '../chat-core/main/sources/__fixtures__/tempDir';
 import type { CentralConfig } from './config';
 import {
   auditCentralMessage,
@@ -12,6 +18,7 @@ import { DELIVERY_TIMEOUT_MS } from './daybreak';
 import { Refused } from './refused';
 
 afterEach(() => vi.unstubAllGlobals());
+afterEach(removeTempDirs);
 
 it.each(['spawn', 'error'])(
   'native navigation settles on launcher %s without waiting for application exit',
@@ -227,6 +234,52 @@ it('advances only pending bridge receipts and preserves delivered outcomes', asy
   expect(result[0]?.results.map((item) => item.status)).toEqual([
     'delivered',
     'delivered',
+  ]);
+});
+
+it('settles accepted and pending Codex receipts from native evidence for their exact recipient', async () => {
+  const codexHome = await makeTempDir();
+  const threadId = '50000000-0000-4000-8000-000000000031';
+  const messageId = '50000000-0000-4000-8000-000000000032';
+  const otherThread = '50000000-0000-4000-8000-000000000033';
+  const db = new DatabaseSync(path.join(codexHome, 'thread_history_1.sqlite'));
+  try {
+    db.exec(
+      'CREATE TABLE thread_items (thread_id TEXT, item_type TEXT, item_json TEXT)',
+    );
+    db.prepare('INSERT INTO thread_items VALUES (?, ?, ?)').run(
+      threadId,
+      'steeringUserMessage',
+      JSON.stringify({
+        content: [
+          {
+            type: 'text',
+            text: `[bridge message ${messageId}] From: Commander-in-Chief (command-central.operator) → To: Assistant\nSynthetic reply`,
+          },
+        ],
+      }),
+    );
+  } finally {
+    db.close();
+  }
+  const result = await refreshCentralReceipts(
+    { ...config, codexHome },
+    [
+      {
+        requestId: '50000000-0000-4000-8000-000000000034',
+        results: [
+          { key: `codex:${threadId}`, status: 'accepted', id: messageId },
+          { key: `codex:${threadId}`, status: 'pending', id: messageId },
+          { key: `codex:${otherThread}`, status: 'accepted', id: messageId },
+        ],
+      },
+    ],
+    vi.fn(),
+  );
+  expect(result[0]?.results.map((item) => item.status)).toEqual([
+    'delivered',
+    'delivered',
+    'accepted',
   ]);
 });
 

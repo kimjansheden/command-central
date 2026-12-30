@@ -14,6 +14,8 @@ import type { CentralConfig } from './config';
 import { Refused } from './refused';
 import { DELIVERY_TIMEOUT_MS, DaybreakOutcome, daybreakNote } from './daybreak';
 import type { CentralReceipt } from './storage';
+import { hasCodexReply } from '../chat-core/main/sources/codex/conversationPage';
+import { createNodeReadOnlyFs } from '../chat-core/main/sources/fs';
 
 const exec = promisify(execFile);
 const metadataScript = fileURLToPath(
@@ -223,12 +225,44 @@ export async function openCentralLink(
   });
 }
 
-/** Checks existing bridge receipts without consuming them or downgrading any terminal result. */
-export async function refreshCentralReceipts(
+/** A direct Codex reply has no mailbox receipt. The recipient's history confirms its message ID. */
+async function confirmCodexReplies(
   config: CentralConfig,
   receipts: CentralReceipt[],
+): Promise<CentralReceipt[]> {
+  const awaitsCodex = (item: CentralReceipt['results'][number]) =>
+    (item.status === 'accepted' || item.status === 'pending') &&
+    item.key.startsWith('codex:') &&
+    !!item.id;
+  if (!receipts.some((receipt) => receipt.results.some(awaitsCodex)))
+    return receipts;
+  const deps = {
+    fs: createNodeReadOnlyFs(),
+    historyDbPath: path.join(config.codexHome, 'thread_history_1.sqlite'),
+    stateDbPath: path.join(config.codexHome, 'state_5.sqlite'),
+  };
+  return Promise.all(
+    receipts.map(async (receipt) => ({
+      ...receipt,
+      results: await Promise.all(
+        receipt.results.map(async (item) =>
+          awaitsCodex(item) &&
+          (await hasCodexReply(deps, item.key.slice('codex:'.length), item.id!))
+            ? { ...item, status: 'delivered' as const }
+            : item,
+        ),
+      ),
+    })),
+  );
+}
+
+/** Confirms direct Codex replies and checks queued bridge receipts without consuming them. */
+export async function refreshCentralReceipts(
+  config: CentralConfig,
+  saved: CentralReceipt[],
   run = centralProcess,
 ): Promise<CentralReceipt[]> {
+  const receipts = await confirmCodexReplies(config, saved);
   const ids = receipts.flatMap((receipt) =>
     receipt.results
       .filter((item) => item.status === 'pending' && item.id)

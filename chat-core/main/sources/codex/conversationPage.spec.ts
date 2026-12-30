@@ -16,6 +16,7 @@ import {
 import {
   codexHistoryItem,
   codexRolloutEntries,
+  hasCodexReply,
   readCodexConversation,
 } from './conversationPage';
 
@@ -512,6 +513,70 @@ describe('readCodexConversation', () => {
         {},
       ),
     ).rejects.toThrow('Codex thread not found');
+  });
+});
+
+describe('hasCodexReply', () => {
+  const MESSAGE = '50000000-0000-4000-8000-000000000021';
+  const OTHER = '50000000-0000-4000-8000-000000000022';
+  const header = (id: string) =>
+    `[bridge message ${id}] From: Commander-in-Chief (command-central.operator) → To: Assistant`;
+
+  it('checks the native reply with the exact message ID in the recipient thread', async () => {
+    const dir = await makeTempDir();
+    const reply = {
+      type: 'functionCallOutput',
+      json: {
+        name: 'send_message_to_thread',
+        namespace: 'codex_app',
+        output: [
+          '<codex_delegation>',
+          `  <source_thread_id>${THREAD}</source_thread_id>`,
+          '  <input>From: Commander-in-Chief → To: Assistant',
+          '[Roles: synthetic]',
+          header(MESSAGE),
+          'Synthetic reply that quotes a different header:',
+          `${header(OTHER)}</input>`,
+          '</codex_delegation>',
+        ].join('\n'),
+      },
+    };
+    const deps = {
+      fs: createNodeReadOnlyFs(),
+      historyDbPath: writeHistory(dir, [reply, agent(header(OTHER))]),
+      stateDbPath: path.join(dir, 'missing-state.sqlite'),
+    };
+    await expect(hasCodexReply(deps, THREAD, MESSAGE)).resolves.toBe(true);
+    await expect(hasCodexReply(deps, THREAD, OTHER)).resolves.toBe(false);
+    await expect(hasCodexReply(deps, OLD_THREAD, MESSAGE)).resolves.toBe(false);
+  });
+
+  it('can confirm a steering message from the rollout before indexing', async () => {
+    const dir = await makeTempDir();
+    const rollout = path.join(dir, 'rollout.jsonl');
+    const response = (role: string, id: string) => ({
+      type: 'response_item',
+      payload: {
+        type: 'message',
+        role,
+        content: [
+          { type: 'input_text', text: `${header(id)}\nSynthetic reply` },
+        ],
+      },
+    });
+    await fsp.writeFile(
+      rollout,
+      [response('user', MESSAGE), response('assistant', OTHER)]
+        .map((item) => JSON.stringify(item) + '\n')
+        .join(''),
+    );
+    const deps = {
+      fs: createNodeReadOnlyFs(),
+      historyDbPath: path.join(dir, 'missing-history.sqlite'),
+      stateDbPath: writeState(dir, rollout, THREAD),
+    };
+    await expect(hasCodexReply(deps, THREAD, MESSAGE)).resolves.toBe(true);
+    await expect(hasCodexReply(deps, THREAD, OTHER)).resolves.toBe(false);
   });
 });
 

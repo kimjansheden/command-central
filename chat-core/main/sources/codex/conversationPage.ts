@@ -28,7 +28,7 @@ import {
   toolTitle,
   userText,
 } from '../conversation';
-import { memoryChunks } from '../fs';
+import { memoryChunks, parseJsonLines } from '../fs';
 import { DEFAULT_PATH_OPTIONS, normalizePath, toWindowsPath } from '../paths';
 import { lastLifecycleState, readRolloutTurnState } from './rolloutTail';
 import { historyIsCurrent, latestTurn } from './turnHistory';
@@ -98,7 +98,7 @@ function str(value: unknown): string {
 }
 
 /** Desktop records opening prompts and replies to idle threads as incoming app tool results. */
-function appOperatorPrompt(item: Record<string, unknown>): string {
+function appDelegation(item: Record<string, unknown>): string {
   const output = item['output'];
   if (
     item['namespace'] !== 'codex_app' ||
@@ -107,6 +107,11 @@ function appOperatorPrompt(item: Record<string, unknown>): string {
     !output.startsWith('<codex_delegation>')
   )
     return '';
+  return output;
+}
+
+function appOperatorPrompt(item: Record<string, unknown>): string {
+  const output = appDelegation(item);
   const opening = OPENING_PROMPT.exec(output)?.[1];
   if (opening !== undefined)
     return opening.replace(
@@ -445,6 +450,73 @@ function rolloutPathOf(stateDbPath: string, threadId: string) {
   )?.['rollout_path'];
   if (typeof value !== 'string' || !value) return null;
   return normalizePath(value, DEFAULT_PATH_OPTIONS);
+}
+
+// Direct replies carry this header either in the app's delegation or as the first text of a steering message.
+const REPLY_HEADER =
+  /^(?:<codex_delegation>\r?\n[ \t]*<source_thread_id>[0-9a-f-]{36}<\/source_thread_id>\r?\n[ \t]*<input>(?:From: [^\r\n]+\r?\n\[Roles: [^\r\n]*\]\r?\n)?)?\[bridge message ([0-9a-f-]{36})\] From: Commander-in-Chief \(command-central\.operator\) → To: /u;
+const REPLY_SCAN_BYTES = 1024 * 1024;
+
+function recordedReplyId(item: unknown, type: unknown): string | undefined {
+  if (!isRecord(item)) return undefined;
+  const prompt =
+    type === 'functionCallOutput' || type === 'function_call_output'
+      ? appDelegation(item)
+      : type === 'userMessage' || type === 'steeringUserMessage'
+        ? texts(item['content'], 'text')[0]
+        : type === 'message' && item['role'] === 'user'
+          ? texts(item['content'], 'input_text')[0]
+          : undefined;
+  return prompt ? REPLY_HEADER.exec(prompt)?.[1] : undefined;
+}
+
+/** Read evidence of the exact bridge message in its recipient's native history. */
+export async function hasCodexReply(
+  { fs, historyDbPath, stateDbPath }: Omit<CodexConversationDeps, 'nowMs'>,
+  threadId: string,
+  messageId: string,
+): Promise<boolean> {
+  if (!/^[0-9a-f-]{36}$/u.test(messageId)) return false;
+  try {
+    if (
+      existsSync(historyDbPath) &&
+      withDatabase(historyDbPath, (db) => {
+        const matches = db.prepare(
+          "SELECT item_type, item_json FROM thread_items WHERE thread_id = ? AND item_type IN ('functionCallOutput', 'userMessage', 'steeringUserMessage') AND instr(item_json, ?) > 0",
+        );
+        for (const row of matches.iterate(
+          threadId,
+          `[bridge message ${messageId}]`,
+        ))
+          if (
+            recordedReplyId(
+              JSON.parse(String(row['item_json'])),
+              row['item_type'],
+            ) === messageId
+          )
+            return true;
+        return false;
+      })
+    )
+      return true;
+  } catch {
+    // The rollout can contain a reply that is unavailable in the history database.
+  }
+  try {
+    const rollout = rolloutPathOf(stateDbPath, threadId);
+    if (!rollout) return false;
+    return parseJsonLines(
+      await fs.readTail(toWindowsPath(rollout), REPLY_SCAN_BYTES),
+    ).some((entry) => {
+      if (!isRecord(entry) || entry['type'] !== 'response_item') return false;
+      const item = entry['payload'];
+      return (
+        isRecord(item) && recordedReplyId(item, item['type']) === messageId
+      );
+    });
+  } catch {
+    return false;
+  }
 }
 
 /** More text than any page needs; a larger rollout stays unread rather than filling the memory. */
