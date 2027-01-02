@@ -112,6 +112,36 @@ test('a reply goes to the chat it was written in when another chat is opened dur
   }
 });
 
+test('an accepted direct Codex reply stays with its files until delivery is confirmed', async () => {
+  const fixture = await openFixture();
+  fixture.data.sendOutcome = {
+    status: 'sending',
+    id: 'synthetic-native-receipt',
+  };
+  try {
+    const chat = await openPage(fixture);
+    await chat.open('Synthetic first task');
+    await chat.reply.fill('Synthetic reply awaiting Codex history');
+    await chat.attach();
+    await chat.send.click();
+    await chat.says(chat.receipt, 'Leveranskvitto: Skickar');
+    assert.equal(
+      await chat.reply.inputValue(),
+      'Synthetic reply awaiting Codex history',
+    );
+    assert.equal(await chat.files.isVisible(), true);
+    assert.equal(await chat.send.isDisabled(), true);
+
+    fixture.data.receipts.at(-1).results[0].status = 'delivered';
+    await chat.says(chat.receipt, 'Leveranskvitto: Levererat');
+    assert.equal(await chat.reply.inputValue(), '');
+    assert.equal(await chat.files.isVisible(), false);
+    assert.equal(sends(fixture).length, 1);
+  } finally {
+    await fixture.close();
+  }
+});
+
 test('an unsent reply and its files wait in their chat while others are read', async () => {
   const fixture = await openFixture();
   try {

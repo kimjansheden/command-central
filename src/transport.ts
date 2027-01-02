@@ -231,7 +231,9 @@ async function confirmCodexReplies(
   receipts: CentralReceipt[],
 ): Promise<CentralReceipt[]> {
   const awaitsCodex = (item: CentralReceipt['results'][number]) =>
-    (item.status === 'accepted' || item.status === 'pending') &&
+    (item.status === 'sending' ||
+      item.status === 'accepted' ||
+      item.status === 'pending') &&
     item.key.startsWith('codex:') &&
     !!item.id;
   if (!receipts.some((receipt) => receipt.results.some(awaitsCodex)))
