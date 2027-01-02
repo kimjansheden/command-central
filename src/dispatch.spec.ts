@@ -11,7 +11,7 @@ import {
   deliverCentralMessage,
   openCentralLink,
 } from './transport';
-import { withCentralLock } from './storage';
+import { readCentralReceipts, withCentralLock } from './storage';
 import { syntheticChat } from './testFixtures';
 import { saveAttachment } from './attachments';
 import { normalizePath } from '../chat-core/main/sources/paths.ts';
@@ -366,8 +366,9 @@ it('sends a Codex Daybreak choice with the reply and records what Codex made of 
     'off',
   ]);
   expect(result).toMatchObject({
-    results: [{ status: 'pending', id, note: 'Synthetic note' }],
+    results: [{ status: 'sending', id, note: 'Synthetic note' }],
   });
+  expect(await readCentralReceipts(config)).toMatchObject([result]);
   // The recorded receipt keeps the note for a retried request.
   expect(
     await dispatchCentral(config, { ...request, daybreak: false }),

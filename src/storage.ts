@@ -94,8 +94,9 @@ export async function readCentralReceipts(
       );
       return {
         ...receipt,
+        // A native message ID distinguishes an accepted reply from an interrupted send.
         results: receipt.results.map((item) =>
-          item.status === 'sending'
+          item.status === 'sending' && !item.id
             ? { ...item, status: 'indeterminate' as const }
             : item,
         ),

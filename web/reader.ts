@@ -496,7 +496,7 @@ function renderReply(view: BrowserView, chat: Chat | undefined): void {
   );
   const result = receipt?.results.find((item) => item.key === reader.chatKey);
   // A receipt read later, by any snapshot, still clears the sent text; a new draft stays.
-  if (receipt && draft.sent !== null) {
+  if (receipt && draft.sent !== null && result?.status !== 'sending') {
     if (
       result &&
       ['delivered', 'pending', 'accepted'].includes(result.status)
@@ -518,8 +518,11 @@ function renderReply(view: BrowserView, chat: Chat | undefined): void {
   // An upload is the start of a send, and only one request runs at a time, whichever chat it is for.
   const busy =
     view.busy || [...drafts.values()].some((other) => other.uploading);
+  const awaitingSameReply =
+    result?.status === 'sending' && draft.sent?.message === reply.value;
   send.disabled =
     busy ||
+    awaitingSameReply ||
     !chat ||
     !!chat.replyUnavailableReason ||
     !!readerSettingsIssue() ||

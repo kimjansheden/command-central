@@ -237,7 +237,7 @@ it('advances only pending bridge receipts and preserves delivered outcomes', asy
   ]);
 });
 
-it('settles accepted and pending Codex receipts from native evidence for their exact recipient', async () => {
+it('settles in-flight and legacy Codex receipts from native evidence for their exact recipient', async () => {
   const codexHome = await makeTempDir();
   const threadId = '50000000-0000-4000-8000-000000000031';
   const messageId = '50000000-0000-4000-8000-000000000032';
@@ -270,6 +270,7 @@ it('settles accepted and pending Codex receipts from native evidence for their e
         results: [
           { key: `codex:${threadId}`, status: 'accepted', id: messageId },
           { key: `codex:${threadId}`, status: 'pending', id: messageId },
+          { key: `codex:${threadId}`, status: 'sending', id: messageId },
           { key: `codex:${otherThread}`, status: 'accepted', id: messageId },
         ],
       },
@@ -277,6 +278,7 @@ it('settles accepted and pending Codex receipts from native evidence for their e
     vi.fn(),
   );
   expect(result[0]?.results.map((item) => item.status)).toEqual([
+    'delivered',
     'delivered',
     'delivered',
     'accepted',

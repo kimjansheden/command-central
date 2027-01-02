@@ -193,7 +193,7 @@ async function sendToTarget(
     return chatKey.startsWith('codex:') &&
       result.status === 'accepted' &&
       result.id
-      ? { ...result, status: 'pending' as const }
+      ? { ...result, status: 'sending' as const }
       : result;
   }
   const record = (await readCreatedChats(config)).find(
